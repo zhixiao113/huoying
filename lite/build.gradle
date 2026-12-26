@@ -1,0 +1,19 @@
+apply plugin: 'application'
+
+dependencies { implementation project(':timer-cli') }
+application { mainClass = 'dev.huoying.cli.TimerConsole' }
+
+tasks.register('checkIsolation') {
+    group = 'verification'
+    description = 'Reject every runtime dependency outside the local timer stack.'
+    doLast {
+        def allowed = [':timer-core', ':game-huoying', ':timer-cli']
+        def expected = allowed.collect { project(it).tasks.named('jar').get().archiveFile.get().asFile } as Set
+        def actual = configurations.runtimeClasspath.files
+        if (actual != expected) {
+            throw new GradleException("Unexpected Lite runtime: ${actual}, expected: ${expected}")
+        }
+    }
+}
+tasks.named('check') { dependsOn 'checkIsolation' }
+tasks.named('startScripts') { dependsOn 'checkIsolation' }

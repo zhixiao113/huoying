@@ -1,0 +1,40 @@
+allprojects {
+    group = 'dev.huoying'
+    version = '0.1.0'
+}
+subprojects {
+    apply plugin: 'java-library'
+
+    plugins.withId('application') {
+        application { applicationDefaultJvmArgs = ['-Dfile.encoding=UTF-8'] }
+    }
+
+    java {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    repositories {
+        if (providers.gradleProperty('localRepo').isPresent()) {
+            maven { url = uri(providers.gradleProperty('localRepo').get()) }
+        }
+        mavenCentral()
+    }
+    dependencies {
+        testImplementation 'org.junit.jupiter:junit-jupiter:5.12.2'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.12.2'
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 17
+        options.compilerArgs.add('-parameters')
+    }
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+        testLogging { events 'failed'; exceptionFormat 'full' }
+    }
+    tasks.withType(AbstractArchiveTask).configureEach {
+        preserveFileTimestamps = false
+        reproducibleFileOrder = true
+    }
+}

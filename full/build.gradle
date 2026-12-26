@@ -1,0 +1,7 @@
+apply plugin: 'application'
+
+dependencies {
+    implementation project(':timer-cli')
+    implementation project(':automation-core')
+}
+application { mainClass = 'dev.huoying.full.FullMain' }

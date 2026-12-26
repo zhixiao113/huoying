@@ -1,0 +1,33 @@
+name: full
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'timer-core/**'
+      - 'game-huoying/**'
+      - 'timer-cli/**'
+      - 'automation-core/**'
+      - 'full/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test and package
+        run: ./gradlew --no-daemon :timer-core:test :game-huoying:test :timer-cli:test :automation-core:test :full:check :full:distZip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full
+          path: full/build/distributions/*.zip
+          retention-days: 7
+          if-no-files-found: error
