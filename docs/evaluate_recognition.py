@@ -239,14 +239,25 @@ def evaluate_pair(label_path: Path, prediction_path: Path, tolerance_ms: int, du
     predictions = load_events(prediction_path)
     if any("candidate_only" in item.notes for item in labels):
         raise CsvFormatError(f"{label_path}: unreviewed candidates cannot be used as labels")
-    windows = reviewed_windows(label_path, max(tolerance_ms, duplicate_window_ms))
+    window_margin = max(tolerance_ms, duplicate_window_ms)
+    windows = reviewed_windows(label_path, 2 * window_margin)
     if windows:
         def reviewed(item: Event) -> bool:
             return any(start <= item.time_ms <= end for start, end in windows)
 
         if not all(map(reviewed, labels)):
             raise CsvFormatError(f"{label_path}: label outside reviewed windows")
-        predictions = list(filter(reviewed, predictions))
+        # Keep edge predictions when they could match a reviewed label within
+        # the configured tolerance. Other predictions outside reviewed footage
+        # remain out of scope and cannot inflate the false-positive count.
+        predictions = [
+            item for item in predictions
+            if reviewed(item) or any(
+                expected.event == item.event
+                and abs(expected.time_ms - item.time_ms) <= tolerance_ms
+                for expected in labels
+            )
+        ]
     result: dict[str, object] = {
         "reviewedWindowsMs": windows,
         "context": {kind: sum(item.event == kind for item in labels) for kind in CONTEXT_TYPES},
@@ -419,6 +430,28 @@ def _self_test() -> None:
         partial = evaluate_pair(labels, predictions, 200, 1000)
         assert partial["events"]["chakra_drop"]["falsePositive"] == 0
         assert partial["events"]["chakra_sample"]["matched"] == 1
+        edge_labels = root / "edge.csv"
+        edge_predictions = root / "edge-predictions.csv"
+        edge_labels.write_text(
+            "time_ms,event,opponent,chakra_ratio,confidence,notes\n"
+            "1000,substitution,,,,right boundary\n"
+            "5000,substitution,,,,left boundary\n",
+            encoding="utf-8",
+        )
+        edge_predictions.write_text(
+            "time_ms,event,opponent,chakra_ratio,confidence,notes\n"
+            "800,substitution,,,,left of first window\n"
+            "1200,substitution,,,,right of first window\n"
+            "1801,substitution,,,,outside tolerance\n"
+            "4800,substitution,,,,left of second window\n"
+            "5200,substitution,,,,right of second window\n"
+            "7000,substitution,,,,unreviewed gap\n",
+            encoding="utf-8",
+        )
+        edge_labels.with_suffix(".windows.json").write_text("[[1000,1000],[5000,5000]]", encoding="utf-8")
+        edge = evaluate_pair(edge_labels, edge_predictions, 200, 1000)["events"]["substitution"]
+        assert edge["truePositive"] == 2 and edge["falseNegative"] == 0
+        assert edge["falsePositive"] == 2 and edge["duplicateTrigger"] == 2
         for invalid in ("[]", "[[0,999]]", "[[0,2000],[2200,3000]]", "[[0,true]]"):
             window_file.write_text(invalid, encoding="utf-8")
             try:
@@ -426,6 +459,13 @@ def _self_test() -> None:
             except CsvFormatError:
                 continue
             raise AssertionError(f"invalid review windows accepted: {invalid}")
+        edge_labels.with_suffix(".windows.json").write_text("[[1000,1000],[2500,2500]]", encoding="utf-8")
+        try:
+            evaluate_pair(edge_labels, edge_predictions, 200, 1000)
+        except CsvFormatError:
+            pass
+        else:
+            raise AssertionError("overlapping tolerance regions across review windows were accepted")
     print("self-test: ok")
 
 

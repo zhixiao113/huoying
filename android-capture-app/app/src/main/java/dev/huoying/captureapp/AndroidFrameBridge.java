@@ -18,7 +18,7 @@ final class AndroidFrameBridge implements AutoCloseable {
     private final int targetWidth;
     private final int targetHeight;
 
-    AndroidFrameBridge(int width, int height, int targetWidth, int targetHeight,
+    AndroidFrameBridge(int targetWidth, int targetHeight,
                        FrameAnalyzer analyzer, ObservationSink sink) {
         this.targetWidth = targetWidth;
         this.targetHeight = targetHeight;

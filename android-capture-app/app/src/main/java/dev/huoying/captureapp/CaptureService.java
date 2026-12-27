@@ -20,10 +20,13 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
 
-import dev.huoying.capture.EmptyLocalFrameAnalyzer;
+import dev.huoying.capture.CandidateLocalFrameAnalyzer;
+import dev.huoying.capture.CandidateChakraAnalyzer;
+import dev.huoying.capture.CandidateSubstitutionAnalyzer;
 import dev.huoying.capture.RecognitionCoordinatorSink;
 import dev.huoying.recognition.OfflineRecognitionProfile;
 import dev.huoying.recognition.RecognitionCoordinator;
+import dev.huoying.recognition.ChakraRule;
 import dev.huoying.timer.CooldownRule;
 import dev.huoying.timer.CooldownTimer;
 
@@ -50,6 +53,10 @@ public final class CaptureService extends Service {
     public static final String EXTRA_RECOGNITION_STATUS = "recognitionStatus";
     public static final String EXTRA_CHAKRA_STATUS = "chakraStatus";
     public static final String EXTRA_RECOGNITION_MODE = "recognitionMode";
+    public static final String EXTRA_SUBSTITUTION_CANDIDATE = "substitutionCandidate";
+    public static final String EXTRA_BRIDGE_FPS = "bridgeFps";
+    public static final String EXTRA_COOLDOWN_ACTIVE = "cooldownActive";
+    public static final String EXTRA_COOLDOWN_REMAINING_MS = "cooldownRemainingMs";
 
     private static final String CHANNEL_ID = "capture_diagnostics";
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -64,9 +71,12 @@ public final class CaptureService extends Service {
     private long firstFrameNs;
     private long lastBridgedAtMs = Long.MIN_VALUE;
     private volatile long bridgedFrameCount;
+    private volatile long firstCompletedBridgeAtMs = Long.MIN_VALUE;
+    private volatile long lastCompletedBridgeAtMs = Long.MIN_VALUE;
     private int frameWidth;
     private int frameHeight;
     private AndroidFrameBridge frameBridge;
+    private volatile CandidateLocalFrameAnalyzer localAnalyzer;
     private volatile RecognitionCoordinatorSink recognitionSink;
     private final AtomicBoolean bridgePending = new AtomicBoolean();
     private final Object bridgeLock = new Object();
@@ -135,18 +145,21 @@ public final class CaptureService extends Service {
 
         imageReader = ImageReader.newInstance(frameWidth, frameHeight, PixelFormat.RGBA_8888, 2);
         imageReader.setOnImageAvailableListener(this::onImageAvailable, captureHandler);
-        var profile = OfflineRecognitionProfile.initial();
+        var profile = new OfflineRecognitionProfile(
+                0.90, CandidateSubstitutionAnalyzer.CANDIDATE_CONFIDENCE, 2, 150);
         var timer = new CooldownTimer(
-                new CooldownRule("huoying", "substitution", 15_000, 0.90, 1_000),
+                new CooldownRule("huoying", "substitution", 15_000,
+                        CandidateSubstitutionAnalyzer.CANDIDATE_CONFIDENCE, 1_000),
                 SystemClock::elapsedRealtime);
         recognitionSink = new RecognitionCoordinatorSink(
-                new RecognitionCoordinator(timer, profile));
+                RecognitionCoordinator.fused(
+                        timer, profile, new ChakraRule(CandidateChakraAnalyzer.CANDIDATE_CONFIDENCE,
+                                0.25, 250)));
+        localAnalyzer = new CandidateLocalFrameAnalyzer();
         frameBridge = new AndroidFrameBridge(
-                frameWidth,
-                frameHeight,
-                Math.max(1, frameWidth / 2),
-                Math.max(1, frameHeight / 2),
-                new EmptyLocalFrameAnalyzer().bind(profile),
+                320,
+                180,
+                localAnalyzer.bind(profile),
                 recognitionSink);
         virtualDisplay = projection.createVirtualDisplay(
                 "HuoyingCaptureDiagnostics", frameWidth, frameHeight, density,
@@ -155,6 +168,8 @@ public final class CaptureService extends Service {
         firstFrameNs = 0;
         lastBridgedAtMs = Long.MIN_VALUE;
         bridgedFrameCount = 0;
+        firstCompletedBridgeAtMs = Long.MIN_VALUE;
+        lastCompletedBridgeAtMs = Long.MIN_VALUE;
         bridgePending.set(false);
         sendStats(true, null);
     }
@@ -169,7 +184,7 @@ public final class CaptureService extends Service {
             long capturedAtMs = timestamp / 1_000_000L;
             // Keep the ImageReader callback responsive. Pixel copying runs on a
             // separate worker and drops a sample when the previous copy is busy.
-            if ((lastBridgedAtMs == Long.MIN_VALUE || capturedAtMs - lastBridgedAtMs >= 1_000)
+            if ((lastBridgedAtMs == Long.MIN_VALUE || capturedAtMs - lastBridgedAtMs >= 67)
                     && bridgePending.compareAndSet(false, true)) {
                 lastBridgedAtMs = capturedAtMs;
                 Image bridgedImage = image;
@@ -192,6 +207,11 @@ public final class CaptureService extends Service {
             synchronized (bridgeLock) {
                 if (frameBridge != null) {
                     frameBridge.submit(image);
+                    long completedAtMs = image.getTimestamp() / 1_000_000L;
+                    if (firstCompletedBridgeAtMs == Long.MIN_VALUE) {
+                        firstCompletedBridgeAtMs = completedAtMs;
+                    }
+                    lastCompletedBridgeAtMs = completedAtMs;
                     bridgedFrameCount++;
                 }
             }
@@ -234,14 +254,24 @@ public final class CaptureService extends Service {
         String recognitionStatus = "DISABLED";
         String chakraStatus = "RESET";
         var outcome = sink == null ? null : sink.lastOutcome();
+        boolean cooldownActive = outcome != null && outcome.snapshot().active();
+        long cooldownRemainingMs = outcome == null ? 0 : outcome.snapshot().remainingMs();
         if (outcome != null) {
             recognitionStatus = outcome.substitutionDecision().name();
             chakraStatus = outcome.chakraDecision().name();
         }
+        CandidateLocalFrameAnalyzer analyzer = localAnalyzer;
+        boolean substitutionCandidate = analyzer != null && analyzer.lastEvidence().candidate();
+        long bridgeSpanMs = lastCompletedBridgeAtMs - firstCompletedBridgeAtMs;
+        double bridgeFps = bridgeSpanMs > 0 ? (bridgedFrameCount - 1) * 1000.0 / bridgeSpanMs : 0;
         update.putExtra(EXTRA_RECOGNITION_FRAMES, recognitionFrames)
                 .putExtra(EXTRA_RECOGNITION_STATUS, recognitionStatus)
                 .putExtra(EXTRA_CHAKRA_STATUS, chakraStatus)
-                .putExtra(EXTRA_RECOGNITION_MODE, "EMPTY_PLACEHOLDER");
+                .putExtra(EXTRA_RECOGNITION_MODE, CandidateLocalFrameAnalyzer.MODE)
+                .putExtra(EXTRA_SUBSTITUTION_CANDIDATE, substitutionCandidate)
+                .putExtra(EXTRA_COOLDOWN_ACTIVE, cooldownActive)
+                .putExtra(EXTRA_COOLDOWN_REMAINING_MS, cooldownRemainingMs)
+                .putExtra(EXTRA_BRIDGE_FPS, bridgeFps);
         if (message != null) update.putExtra(EXTRA_MESSAGE, message);
         sendBroadcast(update);
     }
@@ -263,6 +293,7 @@ public final class CaptureService extends Service {
                 frameBridge.close();
                 frameBridge = null;
             }
+            localAnalyzer = null;
             recognitionSink = null;
         }
         bridgePending.set(false);

@@ -22,7 +22,7 @@ public final class RecognitionCoordinator {
 
     private final CooldownTimer timer;
     private final OfflineRecognitionProfile profile;
-    private final ChakraTracker chakra = new ChakraTracker();
+    private final ChakraTracker chakra;
     private final SubstitutionFusion fusion;
     private long lastFrameMs = -1;
     private int consecutiveHighFrames;
@@ -32,17 +32,28 @@ public final class RecognitionCoordinator {
 
     /** Legacy visual-only mode, also used as the comparison in offline evaluation. */
     public RecognitionCoordinator(CooldownTimer timer, OfflineRecognitionProfile profile) {
-        this(timer, profile, null);
+        this(timer, profile, null, ChakraRule.initial());
     }
 
     public static RecognitionCoordinator fused(CooldownTimer timer, OfflineRecognitionProfile profile) {
-        return new RecognitionCoordinator(timer, profile, new SubstitutionFusion());
+        return fused(timer, profile, ChakraRule.initial());
     }
 
-    private RecognitionCoordinator(CooldownTimer timer, OfflineRecognitionProfile profile, SubstitutionFusion fusion) {
+    /**
+     * Creates a fused coordinator with device-specific chakra confidence and sampling rules.
+     * The default factory keeps the conservative initial rule for existing callers.
+     */
+    public static RecognitionCoordinator fused(CooldownTimer timer, OfflineRecognitionProfile profile,
+                                               ChakraRule chakraRule) {
+        return new RecognitionCoordinator(timer, profile, new SubstitutionFusion(), chakraRule);
+    }
+
+    private RecognitionCoordinator(CooldownTimer timer, OfflineRecognitionProfile profile,
+                                   SubstitutionFusion fusion, ChakraRule chakraRule) {
         this.fusion = fusion;
         this.timer = Objects.requireNonNull(timer, "timer");
         this.profile = Objects.requireNonNull(profile, "profile");
+        this.chakra = new ChakraTracker(Objects.requireNonNull(chakraRule, "chakraRule"));
         this.trackedRound = timer.snapshot().round();
     }
 

@@ -67,11 +67,11 @@ adb shell am start -n dev.huoying.captureapp/.MainActivity
 `2670×1200`，一次持续约 232.2 秒采集到 20,305 帧，页面显示平均 `87.5 fps`，顶部显示“屏幕共享中”。
 手动停止后 `dumpsys media_projection` 为 `null`，前台服务不再运行，释放生命周期正常。
 
-当前诊断包还增加了采样桥接。每 1 秒最多抽取一帧，通过 `RgbaFrameCopier` 去除 Android
+当前诊断包还增加了采样桥接。每约 67 ms 最多抽取一帧，通过 `RgbaFrameCopier` 去除 Android
 `ImageReader` 的行跨度和像素跨度填充，再送入 `MediaProjectionCaptureAdapter`。像素拷贝运行在
 独立桥接线程，采集回调只负责获取最新图像和计数，上一帧仍在拷贝时会丢弃新的桥接样本。RGBA
-四通道路径按行读取，避免逐像素 `ByteBuffer` 调用。桥接当前使用显式的空占位识别器，样本会
-经过 `RecognitionCoordinator` 并显示桥接帧数、识别状态和查克拉状态，但不会伪造识别结果，尚未代表识别效果。
+四通道路径按行读取，避免逐像素 `ByteBuffer` 调用。桥接当前使用实验性低置信度候选识别器，样本会
+经过 `RecognitionCoordinator`。只有烟雾候选与查克拉明显下降在时间窗内同时出现时才尝试启动本地倒计时，页面显示候选、识别状态、查克拉状态和倒计时剩余时间。该识别器尚未通过完整标注或 holdout 验收，受击烟雾、技能遮挡和其他机型画面都可能误判。
 
 同步桥接版本曾在小米 15 上从启动瞬间的 60 多 fps 下降到约 20 fps，根因是像素拷贝阻塞了
 `ImageReader` 回调线程。异步桥接版本已在同一设备持续约 240.7 秒，采集 `22,611` 帧，页面

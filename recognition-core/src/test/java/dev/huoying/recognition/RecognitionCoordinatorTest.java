@@ -61,4 +61,42 @@ class RecognitionCoordinatorTest {
         assertEquals(STARTED, coordinator.accept(new FrameObservation(1, 1_120, "A", 1, 1))
                 .substitutionDecision());
     }
+
+    @Test
+    void defaultFusedCoordinatorKeepsRejectingCandidateChakraConfidence() {
+        var fusedTimer = new CooldownTimer(
+                new CooldownRule("huoying", "substitution", 15_000, 0.8, 1_000), now::get);
+        var fused = RecognitionCoordinator.fused(
+                fusedTimer, new OfflineRecognitionProfile(0.8, 0.8, 2, 250));
+
+        var first = fused.accept(new FrameObservation(1, 700, "", 0, 0.95),
+                new ChakraObservation(1, 700, 1.0, 0.45));
+        var second = fused.accept(new FrameObservation(1, 710, "", 0, 0.95),
+                new ChakraObservation(1, 710, 0.75, 0.45));
+
+        assertEquals(ChakraTracker.Decision.LOW_CONFIDENCE, first.chakraDecision());
+        assertEquals(ChakraTracker.Decision.LOW_CONFIDENCE, second.chakraDecision());
+        assertEquals(LOW_CONFIDENCE, second.substitutionDecision());
+        assertFalse(fusedTimer.snapshot().active());
+    }
+
+    @Test
+    void customFusedCoordinatorAcceptsExperimentChakraConfidence() {
+        var fusedTimer = new CooldownTimer(
+                new CooldownRule("huoying", "substitution", 15_000, 0.8, 1_000), now::get);
+        var fused = RecognitionCoordinator.fused(
+                fusedTimer,
+                new OfflineRecognitionProfile(0.8, 0.8, 2, 250),
+                new ChakraRule(0.45, 0.04, 500));
+
+        var first = fused.accept(new FrameObservation(1, 700, "", 0, 0.95),
+                new ChakraObservation(1, 700, 1.0, 0.45));
+        var second = fused.accept(new FrameObservation(1, 710, "", 0, 0.95),
+                new ChakraObservation(1, 710, 0.75, 0.45));
+
+        assertEquals(ChakraTracker.Decision.INITIALIZED, first.chakraDecision());
+        assertEquals(ChakraTracker.Decision.DECREASED, second.chakraDecision());
+        assertEquals(STARTED, second.substitutionDecision());
+        assertTrue(fusedTimer.snapshot().active());
+    }
 }
