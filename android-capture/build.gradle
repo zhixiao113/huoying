@@ -1,0 +1,2 @@
+// Pure Java boundary for a user-authorized Android MediaProjection bridge.
+dependencies { api project(':recognition-core') }

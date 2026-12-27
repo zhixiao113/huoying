@@ -1,11 +1,14 @@
 # Huoying · 多游戏助手
 
-先把端侧计时与官网资讯跑通。目标设备是小米 15 和电脑，当前交付 Java 17 内核、联调命令行及独立 Spring Boot 服务。命令行接收模拟事件，尚未接入屏幕采集、忍者识别、系统点击、安卓 APK 或桌面 UI。
+先把端侧计时与官网资讯跑通。目标设备是小米 15 和电脑，当前交付 Java 17 内核、离线识别事件协调层、查克拉变化跟踪器、Spring Boot 本机会话 API、零构建前端和联调命令行。Android MediaProjection 诊断 APK 已在小米 15 实机验证，产品页已加入手机采集状态区，真实忍者识别模型和系统点击仍未接入。
 
 | 组件 | 现在可以验证的能力 | 运行条件 |
 | --- | --- | --- |
 | Lite | 对方替身倒计时、回合隔离、手动校正 | 本地离线 |
 | Full | Lite 的能力、触点序列与 OCR 点击候选预览、资讯查询 | 仅查资讯时需要后端 |
+| Recognition Core | 离线识别事件过滤、忍者名称接收、查克拉条变化跟踪 | 本地离线，当前接收结构化样本 |
+| Android Capture | 用户授权采集、异步 ImageReader 桥接、帧校验和结构化输出 | 小米 15 已实机验证；当前使用空识别器 |
+| Frontend | 本机会话、替身倒计时、查克拉状态、采集状态、手动纠错 | 本地静态页面，不需要 npm |
 | Backend | 游戏目录、手游官网公告、按标题筛出的活动线索、失败后继续读取缓存 | 仅同步时访问官网 |
 
 ## 本机快速开始
@@ -25,6 +28,14 @@
 .\backend\build\install\backend\bin\backend.bat
 ```
 
+启动后端后，可以用任意静态服务器打开 `frontend/`，例如：
+
+```powershell
+python -m http.server 4173 --bind 127.0.0.1 --directory frontend
+```
+
+然后访问 `http://127.0.0.1:4173/`。识别会话、倒计时和查克拉状态都通过本机 API 完成，断网仍可用。计时卡支持按游戏配置手动启动和清零。录入对手亮起的菱形数量时，选择“未知”会跳过本帧读数，0 格表示确实为空。前后端契约和任务归属在被 Git 忽略的 `collaboration/` 目录中。
+
 ```powershell
 Invoke-RestMethod http://127.0.0.1:18766/api/v1/health
 .\full\build\install\full\bin\full.bat --news
@@ -41,7 +52,7 @@ $env:GRADLE_USER_HOME = Join-Path (Get-Location) '.local\gradle'
 .\gradlew.bat check :lite:distZip :full:distZip :backend:distZip
 ```
 
-GitHub 的三个工作流按变更目录独立触发。轻量版的自动触发范围仅包括 `timer-core/`、`game-huoying/`、`timer-cli/` 和 `lite/`。只改文档、完整版、手势、OCR 或资讯服务不会自动打轻量包。共享工具链变更可手动在 Actions 中选择相应工作流。执行全量构建时 Gradle 自行跳过未变的产物。
+GitHub 的模块工作流按变更目录独立触发。轻量版的自动触发范围仅包括 `timer-core/`、`game-huoying/`、`timer-cli/` 和 `lite/`。只改文档、完整版、手势、OCR 或资讯服务不会自动打轻量包。共享工具链变更可手动在 Actions 中选择相应工作流。`ci.yml` 会在主分支和 Pull Request 上运行全项目检查、前端测试和 Android 诊断包构建。推送 `vMAJOR.MINOR.PATCH` tag 后，`release.yml` 会构建签名 APK、上传 SHA-256 并创建 GitHub Release。Android 诊断包的“检查更新”按钮会读取 latest Release，完成摘要校验后交给系统安装确认。
 
 ## 继续开发
 
@@ -49,5 +60,9 @@ GitHub 的三个工作流按变更目录独立触发。轻量版的自动触发�
 - [命令行、模拟事件和手动纠错](docs/cli.md)
 - [资讯接口、数据来源与离线策略](docs/api.md)
 - [手势、坐标和 OCR 候选点击](automation-core/README.md)
+- [离线屏幕识别和训练素材准备](docs/offline-recognition.md)
+- [Android 屏幕采集诊断 APK](docs/android-capture-app.md)
+- [前端操作与浏览器联调](frontend/README.md)
+- [录屏标注](docs/video-labeler.md) · [四格候选提取](docs/candidate-extractor.md) · [分段评估](docs/b04-evaluation.md)
 
 实战样本统一放在 `samples/private/`，该目录已排除出 Git。请用单独的测试录屏验证误报率与漏报率，保留一部分未参与调参的录像。

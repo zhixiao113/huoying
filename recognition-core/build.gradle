@@ -1,0 +1,2 @@
+// Pure Java recognition event coordination. Offline and platform independent.
+dependencies { api project(':timer-core') }

@@ -2,6 +2,7 @@ apply plugin: 'application'
 
 dependencies {
     implementation project(':game-huoying')
+    implementation project(':recognition-core')
     implementation platform('org.springframework.boot:spring-boot-dependencies:3.5.14')
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'

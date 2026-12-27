@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application'
+}
+
+def releaseSigningValues = [
+        'ANDROID_RELEASE_KEYSTORE',
+        'ANDROID_RELEASE_STORE_PASSWORD',
+        'ANDROID_RELEASE_KEY_ALIAS',
+        'ANDROID_RELEASE_KEY_PASSWORD'
+].collectEntries { [(it): System.getenv(it)] }
+def hasReleaseSigning = releaseSigningValues.values().every { it != null && !it.isBlank() }
+def configuredVersionName = (project.findProperty('versionName') ?: '0.1.0').toString()
+def configuredVersionCode = (project.findProperty('versionCode') ?: '1').toString().toInteger()
+
+android {
+    namespace 'dev.huoying.captureapp'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'dev.huoying.captureapp'
+        minSdk 31
+        targetSdk 35
+        versionCode configuredVersionCode
+        versionName configuredVersionName
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(releaseSigningValues['ANDROID_RELEASE_KEYSTORE'])
+                storePassword releaseSigningValues['ANDROID_RELEASE_STORE_PASSWORD']
+                keyAlias releaseSigningValues['ANDROID_RELEASE_KEY_ALIAS']
+                keyPassword releaseSigningValues['ANDROID_RELEASE_KEY_PASSWORD']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (hasReleaseSigning) signingConfig signingConfigs.release
+        }
+    }
+
+    // The diagnostic APK embeds the platform-neutral capture and recognition
+    // boundary so the Android bridge can be exercised on a real device.
+    sourceSets {
+        main.java.srcDirs += [
+                '../../android-capture/src/main/java',
+                '../../recognition-core/src/main/java',
+                '../../timer-core/src/main/java'
+        ]
+    }
+}

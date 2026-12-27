@@ -19,7 +19,7 @@ try {
         $repo = (Resolve-Path -LiteralPath $LocalRepo).Path.Replace('\', '/')
         $options += "-PlocalRepo=$repo"
     }
-    $tasks = @(':timer-core:test', ':game-huoying:test')
+    $tasks = @(':timer-core:test', ':game-huoying:test', ':android-capture:test')
     if ($Target -in 'all','lite','full') { $tasks += ':timer-cli:test' }
     if ($Target -in 'all','full') { $tasks += ':automation-core:test' }
     foreach ($module in 'lite','full','backend') {
