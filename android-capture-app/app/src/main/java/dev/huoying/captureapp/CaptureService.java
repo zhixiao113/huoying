@@ -57,6 +57,7 @@ public final class CaptureService extends Service {
     public static final String EXTRA_BRIDGE_FPS = "bridgeFps";
     public static final String EXTRA_COOLDOWN_ACTIVE = "cooldownActive";
     public static final String EXTRA_COOLDOWN_REMAINING_MS = "cooldownRemainingMs";
+    public static final String EXTRA_SUBSTITUTION_STARTS = "substitutionStarts";
 
     private static final String CHANNEL_ID = "capture_diagnostics";
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -73,6 +74,7 @@ public final class CaptureService extends Service {
     private volatile long bridgedFrameCount;
     private volatile long firstCompletedBridgeAtMs = Long.MIN_VALUE;
     private volatile long lastCompletedBridgeAtMs = Long.MIN_VALUE;
+    private volatile long substitutionStartCount;
     private int frameWidth;
     private int frameHeight;
     private AndroidFrameBridge frameBridge;
@@ -170,6 +172,7 @@ public final class CaptureService extends Service {
         bridgedFrameCount = 0;
         firstCompletedBridgeAtMs = Long.MIN_VALUE;
         lastCompletedBridgeAtMs = Long.MIN_VALUE;
+        substitutionStartCount = 0;
         bridgePending.set(false);
         sendStats(true, null);
     }
@@ -208,6 +211,12 @@ public final class CaptureService extends Service {
                 if (frameBridge != null) {
                     frameBridge.submit(image);
                     long completedAtMs = image.getTimestamp() / 1_000_000L;
+                    RecognitionCoordinatorSink sink = recognitionSink;
+                    var outcome = sink == null ? null : sink.lastOutcome();
+                    if (outcome != null
+                            && outcome.substitutionDecision() == CooldownTimer.Decision.STARTED) {
+                        substitutionStartCount++;
+                    }
                     if (firstCompletedBridgeAtMs == Long.MIN_VALUE) {
                         firstCompletedBridgeAtMs = completedAtMs;
                     }
@@ -271,6 +280,7 @@ public final class CaptureService extends Service {
                 .putExtra(EXTRA_SUBSTITUTION_CANDIDATE, substitutionCandidate)
                 .putExtra(EXTRA_COOLDOWN_ACTIVE, cooldownActive)
                 .putExtra(EXTRA_COOLDOWN_REMAINING_MS, cooldownRemainingMs)
+                .putExtra(EXTRA_SUBSTITUTION_STARTS, substitutionStartCount)
                 .putExtra(EXTRA_BRIDGE_FPS, bridgeFps);
         if (message != null) update.putExtra(EXTRA_MESSAGE, message);
         sendBroadcast(update);

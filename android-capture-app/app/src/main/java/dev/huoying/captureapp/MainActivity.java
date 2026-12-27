@@ -68,8 +68,10 @@ public final class MainActivity extends Activity {
             boolean cooldownActive = intent.getBooleanExtra(CaptureService.EXTRA_COOLDOWN_ACTIVE, false);
             long cooldownRemainingMs = intent.getLongExtra(
                     CaptureService.EXTRA_COOLDOWN_REMAINING_MS, 0);
+            long substitutionStarts = intent.getLongExtra(
+                    CaptureService.EXTRA_SUBSTITUTION_STARTS, 0);
             status.setText(String.format(Locale.ROOT,
-                    "采集中\n尺寸 %d×%d\n采集帧数 %d（%.1f fps）\n低分辨率分析样本 %d（%.1f fps）\n识别帧 %d\n识别模式 %s\n替身视觉候选 %s\n识别状态 %s\n查克拉状态 %s\n替身倒计时 %s%s\n运行 %.1f 秒\n实验识别，尚未 holdout 验收\n仅烟雾候选与单格查克拉下降融合后尝试触发\n仍可能把受击或技能遮挡误判为替身",
+                    "采集中\n尺寸 %d×%d\n采集帧数 %d（%.1f fps）\n低分辨率分析样本 %d（%.1f fps）\n识别帧 %d\n识别模式 %s\n替身视觉候选 %s\n识别状态 %s\n查克拉状态 %s\n替身倒计时 %s%s\n本次采集触发次数 %d\n运行 %.1f 秒\n实验识别，尚未 holdout 验收\n仅烟雾候选与单格查克拉下降融合后尝试触发\n仍可能把受击或技能遮挡误判为替身",
                     frameWidth, frameHeight, frames, fps, bridgedFrames, bridgeFps, recognitionFrames,
                     recognitionMode == null ? "EMPTY_PLACEHOLDER" : recognitionMode,
                     substitutionCandidate ? "有" : "无",
@@ -77,6 +79,7 @@ public final class MainActivity extends Activity {
                     chakraStatus == null ? "RESET" : chakraStatus,
                     cooldownActive ? "运行中" : "未运行",
                     cooldownActive ? String.format(Locale.ROOT, "（%.1f 秒）", cooldownRemainingMs / 1000.0) : "",
+                    substitutionStarts,
                     elapsedMs / 1000.0));
             startButton.setEnabled(false);
             stopButton.setEnabled(true);
