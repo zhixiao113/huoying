@@ -47,6 +47,9 @@ keystore 和密码不能提交到仓库。用户可以从 GitHub Release 的 Ass
 首次安装可以使用 debug APK。debug 签名与 Release 签名不同，之后要使用应用内更新，必须先安装同一
 Release 签名生成的版本，不能直接用 debug 包覆盖 Release 包。
 
+当前仓库是私有仓库，因此 GitHub Release 只对有仓库访问权限的用户可见。若要让普通用户无需登录下载，
+需要在 GitHub 仓库设置中改为公开，或提供一个公开的发布分发地址。
+
 ## 安装与验证
 
 连接手机并开启 USB 调试后：
