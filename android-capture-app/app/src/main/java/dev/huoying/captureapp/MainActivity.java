@@ -120,8 +120,8 @@ public final class MainActivity extends Activity {
             registerReceiver(statsReceiver, filter);
         }
         buildUi();
-        if ("arena".equals(BuildConfig.BUILD_TYPE)) updateStatus.setText(R.string.arena_local);
-        else updateStatus.setText("尚未检查更新。");
+        updateStatus.setText("arena".equals(BuildConfig.BUILD_TYPE)
+                ? getString(R.string.arena_local) : "尚未检查更新。");
     }
 
     @Override protected void onResume() {
@@ -338,10 +338,10 @@ public final class MainActivity extends Activity {
         updateButtons.addView(updateButton, new LinearLayout.LayoutParams(0, -2, 1));
         releaseButton = new Button(this);
         releaseButton.setText("打开发布页");
-        releaseButton.setEnabled(false);
+        releaseUrl = UpdateChecker.RELEASE_PAGE;
         releaseButton.setOnClickListener(view -> openReleasePage());
         updateButtons.addView(releaseButton, new LinearLayout.LayoutParams(0, -2, 1));
-        if (!"arena".equals(BuildConfig.BUILD_TYPE)) root.addView(updateButtons, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(updateButtons, new LinearLayout.LayoutParams(-1, -2));
 
         var scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
@@ -374,12 +374,18 @@ public final class MainActivity extends Activity {
                     updateButton.setEnabled(true);
                     releaseUrl = info.releaseUrl();
                     releaseButton.setEnabled(true);
-                    updateStatus.setText("已下载 " + info.tag() + "，正在打开系统安装确认。");
-                    try {
-                        startActivity(UpdateChecker.installerIntent(MainActivity.this, apkUri));
-                    } catch (RuntimeException error) {
-                        updateStatus.setText("无法打开系统安装器，请从发布页手动安装。");
-                    }
+                    updateStatus.setText("已下载并校验 " + info.tag() + "。");
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("发现新版本 " + info.tag())
+                            .setMessage("已验证安装包签名和完整性。首次更新时，请按系统提示允许安装此来源的应用。")
+                            .setNegativeButton("稍后", null)
+                            .setPositiveButton("安装更新", (dialog, which) -> {
+                                try {
+                                    startActivity(UpdateChecker.installerIntent(MainActivity.this, apkUri));
+                                } catch (RuntimeException error) {
+                                    updateStatus.setText("无法打开系统安装器，请从发布页手动安装。");
+                                }
+                            }).show();
                 });
             }
             @Override public void onFailure(String message, String url) {

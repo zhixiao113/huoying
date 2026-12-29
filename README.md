@@ -52,7 +52,7 @@ $env:GRADLE_USER_HOME = Join-Path (Get-Location) '.local\gradle'
 .\gradlew.bat check :lite:distZip :full:distZip :backend:distZip
 ```
 
-GitHub 的模块工作流按变更目录独立触发。轻量版的自动触发范围仅包括 `timer-core/`、`game-huoying/`、`timer-cli/` 和 `lite/`。只改文档、完整版、手势、OCR 或资讯服务不会自动打轻量包。共享工具链变更可手动在 Actions 中选择相应工作流。`ci.yml` 会在主分支和 Pull Request 上运行全项目检查、前端测试和 Android 诊断包构建。推送 `vMAJOR.MINOR.PATCH` tag 后，`release.yml` 会构建签名 APK、上传 SHA-256 并创建 GitHub Release。Android 诊断包的“检查更新”按钮会读取 latest Release，完成摘要校验后交给系统安装确认。
+GitHub 的模块工作流按变更目录独立触发。轻量版的自动触发范围仅包括 `timer-core/`、`game-huoying/`、`timer-cli/` 和 `lite/`。只改文档、完整版、手势、OCR 或资讯服务不会自动打轻量包。共享工具链变更可手动在 Actions 中选择相应工作流。`ci.yml` 会在主分支和 Pull Request 上运行全项目检查、前端测试和 Android 诊断包构建。推送 `vMAJOR.MINOR.PATCH` tag 后，`release.yml` 会构建签名 APK、上传 SHA-256 并创建 GitHub Release。[阵营计时正式版](https://github.com/zhixiao113/huoying-releases/releases/latest)的“检查更新”按钮会读取公开仓库 latest Release，校验摘要、包名、版本和签名后交给系统安装确认。
 
 ## 继续开发
 

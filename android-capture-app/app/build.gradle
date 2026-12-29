@@ -48,6 +48,12 @@ android {
     buildTypes {
         arena {
             initWith debug
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+                debuggable false
+            } else if (project.hasProperty('requireArenaSigning')) {
+                throw new GradleException("Arena release signing is required")
+            }
             applicationIdSuffix '.arena'
             manifestPlaceholders = [appLabel: '火影阵营计时']
         }

@@ -2,6 +2,7 @@ package dev.huoying.captureapp;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 
 import org.json.JSONArray;
@@ -23,10 +24,13 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Checks and stages a signed-by-hash GitHub release without auto-installing it. */
+/** Verifies both the release checksum and the installed app's signing identity. */
 final class UpdateChecker implements AutoCloseable {
+    private static final String REPOSITORY = "arena".equals(BuildConfig.BUILD_TYPE)
+            ? "zhixiao113/huoying-releases" : "zhixiao113/huoying";
+    static final String RELEASE_PAGE = "https://github.com/" + REPOSITORY + "/releases/latest";
     private static final String RELEASES_URL =
-            "https://api.github.com/repos/zhixiao113/huoying/releases/latest";
+            "https://api.github.com/repos/" + REPOSITORY + "/releases/latest";
     private static final Set<String> ALLOWED_HOSTS = Set.of(
             "api.github.com", "github.com", "objects.githubusercontent.com",
             "github-releases.githubusercontent.com", "release-assets.githubusercontent.com");
@@ -53,7 +57,7 @@ final class UpdateChecker implements AutoCloseable {
     void checkAndDownload(Callback callback) {
         if (callback == null) throw new NullPointerException("callback");
         executor.execute(() -> {
-            String releaseUrl = null;
+            String releaseUrl = RELEASE_PAGE;
             try {
                 JSONObject release = getJson(RELEASES_URL);
                 String tag = requiredText(release, "tag_name");
@@ -81,12 +85,30 @@ final class UpdateChecker implements AutoCloseable {
                 Asset hash = checkedAsset(selectedHash);
                 String expectedHash = readHash(hash.url());
                 File staged = downloadApk(apk, expectedHash);
+                verifyPackage(staged, tag);
                 Uri apkUri = FileProvider.uriForFile(context, staged);
                 callback.onReady(new UpdateInfo(tag, releaseUrl, apk.name(), expectedHash), apkUri);
             } catch (Exception error) {
                 callback.onFailure(safeMessage(error), releaseUrl);
             }
         });
+    }
+
+    @SuppressWarnings("deprecation")
+    private void verifyPackage(File apk, String tag) throws IOException {
+        PackageManager manager = context.getPackageManager();
+        var candidate = manager.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
+        if (candidate == null || !context.getPackageName().equals(candidate.packageName)
+                || candidate.getLongVersionCode() <= BuildConfig.VERSION_CODE
+                || !normalizeTag(tag).equals(candidate.versionName)
+                || candidate.signingInfo == null || candidate.signingInfo.hasMultipleSigners()) {
+            throw new IOException("安装包与当前应用或发布版本不匹配");
+        }
+        var signers = candidate.signingInfo.getApkContentsSigners();
+        if (signers == null || signers.length != 1 || !manager.hasSigningCertificate(
+                candidate.packageName, signers[0].toByteArray(), PackageManager.CERT_INPUT_RAW_X509)) {
+            throw new IOException("签名不一致，无法覆盖安装。测试版需先卸载再安装正式版");
+        }
     }
 
     static Intent installerIntent(Context context, Uri apkUri) {
@@ -116,7 +138,7 @@ final class UpdateChecker implements AutoCloseable {
     private File downloadApk(Asset apk, String expectedHash) throws IOException {
         File directory = new File(context.getCacheDir(), "updates");
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("cannot create update cache");
-        String safeName = apk.name().replaceAll("[^A-Za-z0-9._-]", "_");
+        String safeName = "update.apk";
         File target = new File(directory, safeName);
         File temporary = new File(directory, safeName + ".part");
         HttpURLConnection connection = open(apk.url());

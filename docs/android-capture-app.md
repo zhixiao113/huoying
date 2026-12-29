@@ -22,33 +22,21 @@ APK 位于 `android-capture-app/app/build/outputs/apk/debug/app-debug.apk`。
 推送到 `main` 或创建 Pull Request 时，`ci.yml` 会自动运行 Java/Gradle 检查、前端测试、Android
 SDK 35 构建和 lint。Android debug APK 会作为 Actions artifact 保存 14 天。
 
-要发布给用户，从 `main` 创建带 `v` 前缀的 tag，例如：
+正式版使用私有源码仓库构建，发布到[公开下载页](https://github.com/zhixiao113/huoying-releases/releases/latest)。在 main 上为下一版添加可公开的 `docs/releases/vMAJOR.MINOR.PATCH.md`（可选），提交后推送递增版本标签，例如：
 
 ```powershell
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.11
+git push origin v0.2.11
 ```
 
-`release.yml` 会构建签名 release APK，生成同名 `.apk.sha256` 校验文件，并创建 GitHub Release。Release tag
-会注入 `versionName` 和单调的 `versionCode`，因此安装后的版本会跟随 tag 变化。
-Release workflow 需要在仓库 Settings 的 Actions secrets 中配置以下四项：
+`release.yml` 从标签生成版本号（主版本 × 1000000 + 次版本 × 1000 + 补丁号），构建非调试版 Arena 并执行 lint。私有仓库 Actions Secrets 配置如下：
 
-- `ANDROID_RELEASE_KEYSTORE_BASE64`，release keystore 的 Base64 内容
-- `ANDROID_RELEASE_STORE_PASSWORD`
-- `ANDROID_RELEASE_KEY_ALIAS`
-- `ANDROID_RELEASE_KEY_PASSWORD`
+- `ANDROID_RELEASE_KEYSTORE_BASE64`、`ANDROID_RELEASE_STORE_PASSWORD`、`ANDROID_RELEASE_KEY_ALIAS`、`ANDROID_RELEASE_KEY_PASSWORD` 用于正式签名。
+- `ARENA_PUBLISH_SSH_KEY` 是仅对公开分发仓库有写权限的部署密钥。不要提交签名材料、密码、部署私钥或把它们嵌入应用。
 
-keystore 和密码不能提交到仓库。用户可以从 GitHub Release 的 Assets 下载 APK 和 SHA-256 文件，
-校验通过后手动安装。应用内的“检查更新”会读取 GitHub Releases API 的 latest release，要求发布 tag
-使用 `vMAJOR.MINOR.PATCH` 格式且版本高于当前版本，按 APK 文件名匹配 `.apk.sha256`，校验摘要后再
-交给 Android 系统安装确认。当前诊断包没有静默安装能力，也不会绕过系统确认。摘要校验用于发现传输
-损坏，发布包的真实性仍由 Android APK 签名和 GitHub Actions 的签名 Secrets 保证。
+私有工作流仅向分发仓库 dist/ 推送 APK、同名 .sha256、版本号和说明。公开仓库的 publish.yml 自动核对摘要、正式证书指纹、非调试标志、包名和版本，通过后创建 Release。两个工作流均无需环境审批。main 的日常提交跑 CI，只有版本标签发布正式版。
 
-首次安装可以使用 debug APK。debug 签名与 Release 签名不同，之后要使用应用内更新，必须先安装同一
-Release 签名生成的版本，不能直接用 debug 包覆盖 Release 包。
-
-当前仓库是私有仓库，因此 GitHub Release 只对有仓库访问权限的用户可见。若要让普通用户无需登录下载，
-需要在 GitHub 仓库设置中改为公开，或提供一个公开的发布分发地址。
+首页「检查更新」访问公开 GitHub Releases API，发现新版本时下载并验证摘要、应用 ID、版本和签名。用户确认后交给系统安装。首次更新可能需要允许此来源安装应用。连不上 GitHub 时可打开发布页手动下载。无需在手机上登录 GitHub。屏幕画面与游戏昵称不参与网络请求。
 
 ## 安装与验证
 
@@ -63,7 +51,7 @@ adb install -r android-capture-app/app/build/outputs/apk/arena/app-arena.apk
 adb shell am start -n dev.huoying.captureapp.arena/dev.huoying.captureapp.MainActivity
 ```
 
-独立包可与旧版共存，不启用在线更新。开始前先停止旧版的屏幕共享。
+独立包与旧诊断包可共存。0.2.9 及以前的阵营测试包使用调试签名，首次切换正式版需先卸载并重新填写设置。之后同签名正式版支持覆盖更新。开始前先停止旧版的屏幕共享。
 
 1. 在竖屏首页填写游戏用户名，只填昵称，省略称号、等级、忍者名和括号。建议使用默认黑体，避免花体和特殊符号。两种模式都必须填写昵称，空白不能启动采集。昵称仅保存在本机。
 2. 点“震动提醒”，在“剩余 [数字] 秒时震动”中填写 0～15 的整数并保存。默认剩余 1 秒，填 2 代表剩余 2 秒，填 0 在倒计时结束时提醒，填 15 在计时开始时提醒。两种模式共用设置，重启后保留。点“测试震动”可立即试震。没感觉时可从“声音与振动”检查系统振动、勿扰和游戏中的提醒限制。

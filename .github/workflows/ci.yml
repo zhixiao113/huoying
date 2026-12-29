@@ -81,7 +81,7 @@ jobs:
         run: |
           chmod +x android-capture-app/gradlew
           printf 'sdk.dir=%s\n' "$ANDROID_SDK_ROOT" > android-capture-app/local.properties
-          android-capture-app/gradlew -p android-capture-app --no-daemon :app:assembleDebug :app:lintDebug
+          android-capture-app/gradlew -p android-capture-app --no-daemon :app:assembleDebug :app:lintDebug :app:assembleArena :app:lintArena
       - uses: actions/upload-artifact@v4
         with:
           name: huoying-capture-diagnostics-debug

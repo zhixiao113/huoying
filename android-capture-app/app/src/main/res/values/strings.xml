@@ -23,7 +23,7 @@
     <string name="vibration_hint">震动权限已声明。先点“测试震动”，无反应时检查系统振动和勿扰模式。</string>
     <string name="vibration_sent">已请求震动。若没感觉，请检查通知振动、勿扰模式和游戏设置。</string>
     <string name="vibration_failed">无法请求震动，请检查设备和系统权限。</string>
-    <string name="arena_local">独立测试版 · 仅在本机处理屏幕画面</string>
+    <string name="arena_local">点击检查更新将访问 GitHub 并下载新版本。游戏画面和昵称仅在本机处理。</string>
     <string name="update_current">当前已是最新版本 %1$s。</string>
     <string name="update_failed">更新失败，%1$s</string>
     <string name="update_failed_with_link">更新失败，%1$s。可打开发布页手动下载。</string>
