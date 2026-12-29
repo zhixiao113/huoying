@@ -19,6 +19,8 @@ public final class CandidateSubstitutionAnalyzer {
     private static final int CROP_BOTTOM = 164;
     private static final int MAX_FRAME_GAP_MS = 250;
     private static final int FLASH_SUPPRESSION_MS = 250;
+    // Horizontal radii of the replay detector's 13 x 13 elliptical opening.
+    private static final int[] RADII = {0, 3, 4, 5, 6, 6, 6, 6, 6, 5, 4, 3, 0};
 
     private final boolean[] white = new boolean[WIDTH * (CROP_BOTTOM - CROP_TOP)];
     private final boolean[] visited = new boolean[WIDTH * (CROP_BOTTOM - CROP_TOP)];
@@ -87,6 +89,9 @@ public final class CandidateSubstitutionAnalyzer {
             return new Evidence(false, false, 0, Double.NaN, Double.NaN, 0);
         }
 
+        // Damage digits and lightning can connect an otherwise compact cloud
+        // to a large flash. Leave ordinary, low-coverage frames unchanged.
+        if (whiteFraction > 0.12) openWhiteMask();
         Arrays.fill(visited, false);
         Candidate best = null;
         for (int index = 0; index < white.length; index++) {
@@ -106,6 +111,50 @@ public final class CandidateSubstitutionAnalyzer {
         previousCenterY = best.centerY();
         return new Evidence(true, false, CANDIDATE_CONFIDENCE,
                 best.centerX(), best.centerY(), best.area());
+    }
+
+    private void openWhiteMask() {
+        // Before flood fill the queue is free to store the white run ending at each pixel.
+        for (int row = 0; row < white.length; row += WIDTH) {
+            int run = 0;
+            for (int i = row; i < row + WIDTH; i++) {
+                run = white[i] ? run + 1 : 0;
+                queue[i] = run;
+            }
+        }
+        // Rebuild the union of all ellipses that fit entirely in the original
+        // mask. Clip at the crop boundary, including smoke cut off by the HUD.
+        Arrays.fill(white, false);
+        int radius = RADII.length / 2;
+        for (int center = 0; center < queue.length; center++) {
+            if (queue[center] == 0) continue;
+            int x = center % WIDTH;
+            int row = center - x;
+            if (!fitsEllipse(row, x, radius)) continue;
+            // Adjacent centers have overlapping spans. Write each span once per run.
+            int endX = x;
+            while (endX + 1 < WIDTH && fitsEllipse(row, endX + 1, radius)) endX++;
+            center = row + endX;
+            for (int dy = -radius; dy <= radius; dy++) {
+                int start = row + dy * WIDTH;
+                if (start < 0 || start >= white.length) continue;
+                int dx = RADII[dy + radius];
+                Arrays.fill(white, start + Math.max(0, x - dx),
+                        start + Math.min(WIDTH, endX + dx + 1), true);
+            }
+        }
+    }
+
+    private boolean fitsEllipse(int row, int x, int radius) {
+        for (int dy = -radius; dy <= radius; dy++) {
+            int start = row + dy * WIDTH;
+            if (start < 0 || start >= white.length) continue;
+            int dx = RADII[dy + radius];
+            int left = Math.max(0, x - dx);
+            int right = Math.min(WIDTH - 1, x + dx);
+            if (queue[start + right] < right - left + 1) return false;
+        }
+        return true;
     }
 
     private Candidate component(int start, byte[] pixels) {

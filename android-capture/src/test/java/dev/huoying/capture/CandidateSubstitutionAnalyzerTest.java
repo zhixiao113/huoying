@@ -21,6 +21,21 @@ class CandidateSubstitutionAnalyzerTest {
     }
 
     @Test
+    void separatesSmokeFromThinConnectedHitEffectsOnBusyFrames() {
+        byte[] data = smokeFrame();
+        for (int y = 85; y < 95; y++) {
+            for (int x = 0; x < 320; x++) {
+                int offset = (y * 320 + x) * 4;
+                java.util.Arrays.fill(data, offset, offset + 3, (byte) 237);
+            }
+        }
+        var result = new CandidateSubstitutionAnalyzer().analyze(frame(100, data));
+        assertTrue(result.candidate());
+        assertEquals(160, result.centerX(), 2);
+        assertTrue(result.area() < 4400);
+    }
+
+    @Test
     void rejectsBroadFlashAndSuppressesNearbySmoke() {
         var analyzer = new CandidateSubstitutionAnalyzer();
         assertTrue(analyzer.analyze(frame(100, solid(235))).broadFlash());

@@ -4,7 +4,7 @@ import dev.huoying.game.HuoyingGame;
 import dev.huoying.recognition.ChakraObservation;
 import dev.huoying.recognition.ChakraTracker;
 import dev.huoying.recognition.FrameObservation;
-import dev.huoying.recognition.OfflineRecognitionProfile;
+import dev.huoying.recognition.ChakraRule;
 import dev.huoying.recognition.RecognitionCoordinator;
 import dev.huoying.timer.CooldownTimer;
 import org.springframework.http.HttpStatus;
@@ -85,7 +85,7 @@ class RecognitionSessionService {
         var timer = new CooldownTimer(rule);
         UUID id = UUID.randomUUID();
         var session = new Session(id, gameId, timer,
-                RecognitionCoordinator.fused(timer, OfflineRecognitionProfile.initial()));
+                RecognitionCoordinator.singleSlot(timer, ChakraRule.initial()));
         sessions.put(id, session);
         return snapshot(session);
     }

@@ -17,21 +17,10 @@ public final class RgbaFrameCopier {
     public static byte[] copy(ByteBuffer source, int width, int height, int rowStride, int pixelStride) {
         Objects.requireNonNull(source, "source");
         if (width < 1 || height < 1) throw new IllegalArgumentException("dimensions must be positive");
-        if (pixelStride < CHANNEL_BYTES) {
-            throw new IllegalArgumentException("pixelStride must contain four RGBA bytes");
-        }
-        long minimumRowBytes = (long) width * pixelStride;
-        if (rowStride < minimumRowBytes || rowStride < CHANNEL_BYTES) {
-            throw new IllegalArgumentException("rowStride is smaller than the requested row");
-        }
-        long requiredBytes = (long) (height - 1) * rowStride + (long) (width - 1) * pixelStride
-                + CHANNEL_BYTES;
-        if (requiredBytes > source.remaining()) {
-            throw new IllegalArgumentException("source buffer is smaller than the image layout");
-        }
+        validateLayout(source, width, height, rowStride, pixelStride);
 
         byte[] output = new byte[Math.multiplyExact(Math.multiplyExact(width, height), CHANNEL_BYTES)];
-        ByteBuffer input = source.duplicate();
+        ByteBuffer input = source.slice();
         int destination = 0;
         for (int y = 0; y < height; y++) {
             int rowOffset = y * rowStride;
@@ -64,7 +53,7 @@ public final class RgbaFrameCopier {
         validateLayout(source, sourceWidth, sourceHeight, rowStride, pixelStride);
 
         byte[] output = new byte[Math.multiplyExact(Math.multiplyExact(targetWidth, targetHeight), CHANNEL_BYTES)];
-        ByteBuffer input = source.duplicate();
+        ByteBuffer input = source.slice();
         if (pixelStride == CHANNEL_BYTES) {
             copyScaledPackedRgba(input, sourceWidth, sourceHeight, rowStride,
                     targetWidth, targetHeight, output);
@@ -109,7 +98,7 @@ public final class RgbaFrameCopier {
         }
     }
 
-    private static void validateLayout(ByteBuffer source, int width, int height, int rowStride, int pixelStride) {
+    static void validateLayout(ByteBuffer source, int width, int height, int rowStride, int pixelStride) {
         if (pixelStride < CHANNEL_BYTES) {
             throw new IllegalArgumentException("pixelStride must contain four RGBA bytes");
         }

@@ -2,48 +2,26 @@ package dev.huoying.captureapp;
 
 import android.media.Image;
 
-import dev.huoying.capture.CapturedFrame;
-import dev.huoying.capture.FrameAnalyzer;
-import dev.huoying.capture.MediaProjectionCaptureAdapter;
-import dev.huoying.capture.ObservationSink;
-import dev.huoying.capture.PixelFormat;
-import dev.huoying.capture.ProjectionHandle;
-import dev.huoying.capture.RgbaFrameCopier;
+import dev.huoying.capture.CandidateCaptureSession;
 
-import java.util.Objects;
+/** Borrows each plane synchronously. The service owns the image and closes it after submit. */
+final class AndroidFrameBridge {
+    private final CandidateCaptureSession session;
+    private final int width;
+    private final int height;
 
-/** Converts sampled Android images into the platform-neutral capture boundary. */
-final class AndroidFrameBridge implements AutoCloseable {
-    private final MediaProjectionCaptureAdapter adapter;
-    private final int targetWidth;
-    private final int targetHeight;
-
-    AndroidFrameBridge(int targetWidth, int targetHeight,
-                       FrameAnalyzer analyzer, ObservationSink sink) {
-        this.targetWidth = targetWidth;
-        this.targetHeight = targetHeight;
-        adapter = new MediaProjectionCaptureAdapter(
-                Objects.requireNonNull(analyzer, "analyzer"),
-                Objects.requireNonNull(sink, "sink"));
-        adapter.start(new ProjectionHandle("android-media-projection", targetWidth, targetHeight), 1);
+    AndroidFrameBridge(int width, int height, CandidateCaptureSession.PlayerSide playerSide) {
+        this.width = width;
+        this.height = height;
+        session = new CandidateCaptureSession(width, height, android.os.SystemClock::elapsedRealtime, playerSide);
     }
 
-    void submit(Image image) {
-        Objects.requireNonNull(image, "image");
-        if (image.getFormat() != android.graphics.PixelFormat.RGBA_8888) {
-            throw new IllegalArgumentException("Image format must be RGBA_8888");
+    CandidateCaptureSession.Stats submit(Image image, long capturedAtMs) {
+        if (image.getFormat() != android.graphics.PixelFormat.RGBA_8888
+                || image.getWidth() != width || image.getHeight() != height) {
+            throw new IllegalArgumentException("Unexpected projection image format or size");
         }
         Image.Plane plane = image.getPlanes()[0];
-        byte[] pixels = RgbaFrameCopier.copyScaled(
-                plane.getBuffer(), image.getWidth(), image.getHeight(),
-                plane.getRowStride(), plane.getPixelStride(), targetWidth, targetHeight);
-        adapter.submit(new CapturedFrame(
-                image.getTimestamp() / 1_000_000L,
-                targetWidth, targetHeight, PixelFormat.RGBA_8888, pixels));
-    }
-
-    @Override
-    public void close() {
-        adapter.stop();
+        return session.submit(plane.getBuffer(), plane.getRowStride(), plane.getPixelStride(), capturedAtMs);
     }
 }

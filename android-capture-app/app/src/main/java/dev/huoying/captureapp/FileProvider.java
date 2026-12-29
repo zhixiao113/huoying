@@ -13,7 +13,7 @@ import java.io.IOException;
 
 /** Small internal cache provider used instead of adding an external update SDK. */
 public final class FileProvider extends ContentProvider {
-    private static final String AUTHORITY = "dev.huoying.captureapp.fileprovider";
+    private static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".fileprovider";
 
     static Uri uriForFile(android.content.Context context, File file) throws IOException {
         File root = new File(context.getCacheDir(), "updates").getCanonicalFile();

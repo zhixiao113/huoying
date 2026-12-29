@@ -1,0 +1,30 @@
+<resources>
+    <string name="capture_instructions">开始采集后共享整个屏幕，在 VS 加载页前切回游戏。用户名仅保存在本机，画面不保存或上传。</string>
+    <string name="diagnostic_title">火影阵营计时 · 单格触发 / %1$d ms</string>
+    <string name="build_identity">安装包 %1$s\n版本 %2$s (%3$d)</string>
+    <string name="name_required">请先填写游戏用户名</string>
+    <string name="name_font_hint">只填游戏昵称，不带称号或括号。建议使用默认黑体，避免花体和特殊符号。常用汉字已内置字形，无需更换手机字体。</string>
+    <string name="overlay_on">显示悬浮窗并震动提醒</string>
+    <string name="overlay_off">关闭悬浮窗，仅震动提醒</string>
+    <string name="reminder_title">震动提醒</string>
+    <string name="reminder_button">震动提醒　剩余 %1$d 秒时震动</string>
+    <string name="reminder_prefix">剩余</string>
+    <string name="reminder_suffix">秒时震动</string>
+    <string name="reminder_input">倒计时剩余秒数</string>
+    <string name="reminder_range">填写 0～15 的整数。0 表示计时结束时震动，15 表示计时开始时震动。</string>
+    <string name="reminder_invalid">请输入 0～15 的整数</string>
+    <string name="reminder_save">保存</string>
+    <string name="capture_reminder">正在采集屏幕 · 剩余 %1$d 秒时震动</string>
+    <string name="single_drop_notice">两种模式都会自动选边。开启悬浮窗后，轻点可手选我方或换边。修改提醒设置前请先停止采集。\n对手掉一格计时 15 秒，在设定时间震动一次。强化技能也可能触发。\n敌方出战头像打叉或退出战斗后取消倒计时和提醒，继续等待下一场。</string>
+    <string name="overlay_allowed">悬浮窗已允许</string>
+    <string name="overlay_missing">授权显示悬浮窗</string>
+    <string name="try_vibration">测试震动</string>
+    <string name="sound_settings">声音与振动</string>
+    <string name="vibration_hint">震动权限已声明。先点“测试震动”，无反应时检查系统振动和勿扰模式。</string>
+    <string name="vibration_sent">已请求震动。若没感觉，请检查通知振动、勿扰模式和游戏设置。</string>
+    <string name="vibration_failed">无法请求震动，请检查设备和系统权限。</string>
+    <string name="arena_local">独立测试版 · 仅在本机处理屏幕画面</string>
+    <string name="update_current">当前已是最新版本 %1$s。</string>
+    <string name="update_failed">更新失败，%1$s</string>
+    <string name="update_failed_with_link">更新失败，%1$s。可打开发布页手动下载。</string>
+</resources>

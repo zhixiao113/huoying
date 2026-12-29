@@ -51,6 +51,20 @@ class CandidateChakraAnalyzerTest {
     }
 
     @Test
+    void rejectsSingleGlintOnHealthBarAndMixedPortraitColors() {
+        var bar = solidColor(100, 100, 216, 120, 50, 255);
+        paintSlots(bar, 100, new int[][] {
+                {221, 132, 62}, {220, 126, 56}, {250, 213, 128}, {216, 105, 48}
+        });
+        assertNull(ANALYZER.analyze(frame(bar), 1));
+        var portrait = solid(100, 100, 255);
+        paintSlots(portrait, 100, new int[][] {
+                {48, 71, 131}, {58, 74, 109}, {88, 38, 9}, {245, 213, 199}
+        });
+        assertNull(ANALYZER.analyze(frame(portrait), 1));
+    }
+
+    @Test
     void supportsCustomColorThresholdsAndRejectsInvalidFrames() {
         var customColors = new CandidateChakraAnalyzer.ColorRules(100, 100, 10, 10, 80, 80, 10, 10);
         var custom = new CandidateChakraAnalyzer(ROI, customColors);
@@ -77,6 +91,14 @@ class CandidateChakraAnalyzerTest {
 
         assertNotNull(result);
         assertEquals(1.0, result.fillRatio());
+    }
+
+    @Test
+    void defaultRoiUsesCalibratedXiaomiHudCoordinates() {
+        var roi = CandidateChakraAnalyzer.Roi.initial();
+        assertEquals(2173, Math.round(roi.firstCenterX() * 2670));
+        assertEquals(2275, Math.round((roi.firstCenterX() + 3 * roi.horizontalSpacing()) * 2670));
+        assertEquals(136, Math.round(roi.centerY() * 1200));
     }
 
     private static CapturedFrame frame(byte[] pixels) {

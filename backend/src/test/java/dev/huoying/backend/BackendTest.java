@@ -155,12 +155,12 @@ class BackendTest {
 
         String frame = """
                 {"round":1,"opponent":{"name":"宇智波鼬","confidence":0.96},
-                 "substitutionConfidence":0.94,"chakra":{"fillRatio":0.72,"confidence":0.91}}
+                 "substitutionConfidence":0,"chakra":{"fillRatio":0.75,"confidence":0.91}}
                 """;
         JsonNode first = post("sessions/" + session + "/observations", frame, 200);
         assertEquals("LOW_CONFIDENCE", first.path("substitutionDecision").asText());
         assertEquals("INITIALIZED", first.path("chakraDecision").asText());
-        JsonNode second = post("sessions/" + session + "/observations", frame.replace("0.72", "0.60"), 200);
+        JsonNode second = post("sessions/" + session + "/observations", frame.replace("0.75", "0.50"), 200);
         assertEquals("STARTED", second.path("substitutionDecision").asText());
         assertEquals("DECREASED", second.path("chakraDecision").asText());
         assertEquals("宇智波鼬", second.path("snapshot").path("opponentName").asText());
@@ -187,7 +187,7 @@ class BackendTest {
     }
 
     @Test
-    void requiresBothSignalsEvenWhenVisualConfidenceIsPerfect() throws Exception {
+    void onlyOneSlotDropStartsTimerRegardlessOfVisualConfidence() throws Exception {
         String id = post("sessions", "{\"gameId\":\"huoying\"}", 201).path("sessionId").asText();
         String path = "sessions/" + id + "/observations";
         String frame = """
@@ -198,12 +198,15 @@ class BackendTest {
         var visualOnly = post(path, frame, 200);
         assertEquals("LOW_CONFIDENCE", visualOnly.path("substitutionDecision").asText());
         assertFalse(visualOnly.at("/snapshot/substitution/active").asBoolean());
-        post("sessions/" + id + "/correction", "{\"remainingMs\":0}", 200);
+        var partial = post(path, frame.replace("0.75", "0.60"), 200);
+        assertFalse(partial.at("/snapshot/substitution/active").asBoolean());
+        var multiple = post(path, frame.replace("0.75", "0.00"), 200);
+        assertFalse(multiple.at("/snapshot/substitution/active").asBoolean());
         String quiet = frame.replace("Confidence\":1", "Confidence\":0");
         post(path, quiet, 200);
         var drop = post(path, quiet.replace("0.75", "0.50"), 200);
         assertEquals("DECREASED", drop.path("chakraDecision").asText());
-        assertFalse(drop.at("/snapshot/substitution/active").asBoolean());
+        assertTrue(drop.at("/snapshot/substitution/active").asBoolean());
         assertEquals(204, delete("sessions/" + id));
     }
 

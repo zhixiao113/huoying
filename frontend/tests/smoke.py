@@ -25,7 +25,7 @@ async def run():
         await expect(elem("#chakraPercent")).to_have_text("—")
 
         for count, percent in [(4, "100%"), (3, "75%"), (0, "0%"), ("", "0%")]:
-            await elem("#substitutionConfidence").fill("0.98")
+            await expect(elem("#substitutionConfidence")).to_be_hidden()
             await elem(f'[data-count="{count}"]').click()
             await expect(elem("#substitutionConfidence")).to_have_value("0")
             async with page.expect_request("**/observations") as sent:
@@ -37,6 +37,11 @@ async def run():
             else:
                 assert body["chakra"]["fillRatio"] == count / 4
             await expect(elem("#chakraPercent")).to_have_text(percent)
+            if count == 3:
+                await expect(start).to_be_disabled()
+                await expect(clear).to_be_enabled()
+                assert float(await elem("#timerValue").inner_text()) > 0
+                await clear.click()
             await expect(start).to_be_enabled()
         await expect(elem("#timerValue")).to_have_text("00.0")
 

@@ -20,6 +20,9 @@ public final class RecognitionCoordinator {
         }
     }
 
+    private enum Mode { VISUAL, FUSED, SINGLE_SLOT }
+
+    private final Mode mode;
     private final CooldownTimer timer;
     private final OfflineRecognitionProfile profile;
     private final ChakraTracker chakra;
@@ -32,7 +35,12 @@ public final class RecognitionCoordinator {
 
     /** Legacy visual-only mode, also used as the comparison in offline evaluation. */
     public RecognitionCoordinator(CooldownTimer timer, OfflineRecognitionProfile profile) {
-        this(timer, profile, null, ChakraRule.initial());
+        this(timer, profile, Mode.VISUAL, ChakraRule.initial());
+    }
+
+    /** Each accepted decrease of exactly one of the four opponent slots is a substitution. */
+    public static RecognitionCoordinator singleSlot(CooldownTimer timer, ChakraRule rule) {
+        return new RecognitionCoordinator(timer, OfflineRecognitionProfile.initial(), Mode.SINGLE_SLOT, rule);
     }
 
     public static RecognitionCoordinator fused(CooldownTimer timer, OfflineRecognitionProfile profile) {
@@ -45,12 +53,13 @@ public final class RecognitionCoordinator {
      */
     public static RecognitionCoordinator fused(CooldownTimer timer, OfflineRecognitionProfile profile,
                                                ChakraRule chakraRule) {
-        return new RecognitionCoordinator(timer, profile, new SubstitutionFusion(), chakraRule);
+        return new RecognitionCoordinator(timer, profile, Mode.FUSED, chakraRule);
     }
 
     private RecognitionCoordinator(CooldownTimer timer, OfflineRecognitionProfile profile,
-                                   SubstitutionFusion fusion, ChakraRule chakraRule) {
-        this.fusion = fusion;
+                                   Mode mode, ChakraRule chakraRule) {
+        this.mode = mode;
+        this.fusion = mode == Mode.FUSED ? new SubstitutionFusion() : null;
         this.timer = Objects.requireNonNull(timer, "timer");
         this.profile = Objects.requireNonNull(profile, "profile");
         this.chakra = new ChakraTracker(Objects.requireNonNull(chakraRule, "chakraRule"));
@@ -85,6 +94,16 @@ public final class RecognitionCoordinator {
                 && frame.opponentConfidence() >= profile.minOpponentConfidence()
                 && !frame.opponentName().isBlank()) {
             opponentAccepted = timer.identifyOpponent(frame.round(), frame.opponentName());
+        }
+
+        if (mode == Mode.SINGLE_SLOT) {
+            var decision = CooldownTimer.Decision.LOW_CONFIDENCE;
+            if (chakraDecision == ChakraTracker.Decision.DECREASED
+                    && chakra.snapshot().decrease() == 0.25 && reading.fillRatio() * 4 % 1 == 0) {
+                decision = timer.observe(new CooldownTimer.Event(frame.round(), frame.capturedAtMs(),
+                        CooldownTimer.Side.OPPONENT, reading.confidence()));
+            }
+            return new Outcome(opponentAccepted, decision, chakraDecision, timer.snapshot());
         }
 
         CooldownTimer.Event onset = null;

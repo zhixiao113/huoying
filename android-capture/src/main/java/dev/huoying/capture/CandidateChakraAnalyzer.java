@@ -2,15 +2,14 @@ package dev.huoying.capture;
 
 import dev.huoying.recognition.ChakraObservation;
 
+import java.nio.ByteBuffer;
 import java.util.Objects;
 
 /**
  * Candidate-only reader for the opponent's four HUD diamonds.
  *
- * <p>This deliberately uses a small, configurable color heuristic. It is
- * useful for inspecting captured RGBA frames and building labels, but its
- * fixed confidence is below the initial production chakra threshold and must
- * not be wired directly to the timer.</p>
+ * <p>The experimental phone session stabilizes these readings before checking
+ * for a one-slot decrease. Other consumers keep their own confidence rules.</p>
  */
 public final class CandidateChakraAnalyzer {
     /** Fixed candidate confidence. {@code ChakraRule.initial()} requires 0.85. */
@@ -26,6 +25,10 @@ public final class CandidateChakraAnalyzer {
     public CandidateChakraAnalyzer(Roi roi, ColorRules colors) {
         this.roi = Objects.requireNonNull(roi, "roi");
         this.colors = Objects.requireNonNull(colors, "colors");
+    }
+
+    Roi roi() {
+        return roi;
     }
 
     /**
@@ -44,13 +47,26 @@ public final class CandidateChakraAnalyzer {
         byte[] data = frame.data();
         if (expectedBytes > Integer.MAX_VALUE || data.length != (int) expectedBytes) return null;
 
-        Slot[] slots = new Slot[4];
+        return read(ByteBuffer.wrap(data), width, height, width * 4, 4, frame.capturedAtMs(), round);
+    }
+
+    /** Read only the diamond patches while the caller still owns the ImageReader plane. */
+    ChakraObservation read(ByteBuffer source, int width, int height, int rowStride, int pixelStride,
+                           long capturedAtMs, long round) {
+        return read(source, width, height, rowStride, pixelStride, capturedAtMs, round, false);
+    }
+
+    ChakraObservation read(ByteBuffer source, int width, int height, int rowStride, int pixelStride,
+                           long capturedAtMs, long round, boolean mirrored) {
+        if (width < 1 || height < 1) throw new IllegalArgumentException("invalid plane dimensions");
+        RgbaFrameCopier.validateLayout(source, width, height, rowStride, pixelStride);
+        var plane = new Plane(source.slice(), width, height, rowStride, pixelStride, mirrored);
         Rgb[] slotColors = new Rgb[4];
         int litCount = 0;
         boolean sawLit = false;
-        for (int i = 0; i < slots.length; i++) {
+        for (int i = 0; i < slotColors.length; i++) {
             double centerX = roi.firstCenterX() + i * roi.horizontalSpacing();
-            Rgb color = sample(data, width, height, centerX, roi.centerY(), roi, width, height);
+            Rgb color = sample(plane, centerX);
             if (color == null) return null;
             slotColors[i] = color;
             Slot slot = colors.classify(color);
@@ -62,46 +78,119 @@ public final class CandidateChakraAnalyzer {
                 // A dark slot after a lit slot is ambiguous and is rejected as
                 // a candidate, regardless of which direction the HUD fills.
                 return null;
+            } else if (i > 0 && color.distance(slotColors[0]) > 45) {
+                // Reject rows straddling the HUD and the opponent portrait.
+                return null;
             }
-            slots[i] = slot;
         }
 
-        if ((litCount == 0 || litCount == slots.length)
-                && hasUniformSlotAndGapColor(data, width, height, slotColors)) {
-            return null;
-        }
-        return new ChakraObservation(round, frame.capturedAtMs(),
-                litCount / (double) slots.length, CANDIDATE_CONFIDENCE);
+        if (!hasSlotContrast(plane, slotColors)) return null;
+        // The left HUD can move outward by one pitch. A dark background patch
+        // then looks like an empty leading slot. Let the locator find all four.
+        if (mirrored && litCount == 3 && hasExtraLitSlot(plane, slotColors[3])) return null;
+        return new ChakraObservation(round, capturedAtMs,
+                litCount / (double) slotColors.length, CANDIDATE_CONFIDENCE);
     }
 
-    private boolean hasUniformSlotAndGapColor(byte[] data, int width, int height, Rgb[] slotColors) {
-        long slotGreen = 0;
-        for (Rgb color : slotColors) slotGreen += color.green();
-        long gapGreen = 0;
+    // The first three dark blue diamonds and their two brighter seams can still
+    // identify the row when an elimination effect covers the outer diamond.
+    boolean hasEmptyPrefix(ByteBuffer source, int width, int height, int rowStride, int pixelStride,
+                           boolean mirrored) {
+        var plane = new Plane(source.slice(), width, height, rowStride, pixelStride, mirrored);
+        Rgb previous = null;
+        for (int i = 0; i < 3; i++) {
+            double center = roi.firstCenterX() + i * roi.horizontalSpacing();
+            Rgb color = sample(plane, center);
+            if (color == null || colors.classify(color) != Slot.EMPTY
+                    || color.blue() - color.red() < colors.emptyBlueRedGap()
+                    || color.blue() - color.green() < 15) return false;
+            if (previous != null) {
+                Rgb gap = sample(plane, center - 0.5 * roi.horizontalSpacing());
+                if (gap == null || gap.blue() >= colors.emptyBlueMaximumExclusive()
+                        || previous.distance(color) > 30
+                        || gap.green() - Math.max(previous.green(), color.green()) < 25) return false;
+            }
+            previous = color;
+        }
+        return true;
+    }
+
+    // A warm health-bar gradient can pass the general contrast test. A full
+    // row has bright cores, even when the glow between them changes color.
+    boolean hasBrightCores(ByteBuffer source, int width, int height, int rowStride, int pixelStride,
+                           boolean mirrored) {
+        var plane = new Plane(source.slice(), width, height, rowStride, pixelStride, mirrored);
+        int bright = 0;
+        for (int i = 0; i < 4; i++) {
+            Rgb color = sample(plane, roi.firstCenterX() + i * roi.horizontalSpacing());
+            if (color != null && Math.max(color.red(), Math.max(color.green(), color.blue())) >= 230) bright++;
+        }
+        return bright >= 3;
+    }
+
+    // A single scan line across the login logo can match four bright slots.
+    // Require a common palette and three real gaps across the full patches.
+    boolean uniformFullRow(ByteBuffer source, int width, int height, int rowStride, int pixelStride,
+                           boolean mirrored) {
+        var plane = new Plane(source.slice(), width, height, rowStride, pixelStride, mirrored);
+        int clearBelow = 0;
+        Rgb[] centers = new Rgb[4];
+        for (int i = 0; i < 4; i++) {
+            double x = roi.firstCenterX() + i * roi.horizontalSpacing();
+            centers[i] = sample(plane, x);
+            if (centers[i] == null) return false;
+            Rgb below = sample(plane, x, roi.centerY() + 0.8 * roi.horizontalSpacing() * width / height);
+            if (below != null && colors.classify(below) != Slot.LIT) clearBelow++;
+            for (int j = 0; j < i; j++) {
+                if (centers[i].distance(centers[j]) > 50) return false;
+            }
+            if (i == 0) continue;
+            Rgb gap = sample(plane, x - roi.horizontalSpacing() / 2);
+            if (gap == null || Math.min(gap.distance(centers[i]), gap.distance(centers[i - 1])) < 30) return false;
+        }
+        return clearBelow >= 3;
+    }
+
+    private boolean hasExtraLitSlot(Plane plane, Rgb last) {
+        Rgb extra = sample(plane, roi.firstCenterX() + 4 * roi.horizontalSpacing());
+        if (extra == null || colors.classify(extra) != Slot.LIT || last.distance(extra) > 45) return false;
+        Rgb gap = sample(plane, roi.firstCenterX() + 3.5 * roi.horizontalSpacing());
+        return gap != null && gap.distance(last) >= colors.minimumSlotGapGreenContrast()
+                && gap.distance(extra) >= colors.minimumSlotGapGreenContrast();
+    }
+
+    private boolean hasSlotContrast(Plane plane, Rgb[] slotColors) {
+        int distinctGaps = 0;
+        int distinctCenters = 0;
         for (int i = 0; i < 3; i++) {
             double centerX = roi.firstCenterX() + (i + 0.5) * roi.horizontalSpacing();
-            Rgb gap = sample(data, width, height, centerX, roi.centerY(), roi, width, height);
-            if (gap == null) return true;
-            gapGreen += gap.green();
+            Rgb gap = sample(plane, centerX);
+            if (gap == null) return false;
+            int threshold = colors.minimumSlotGapGreenContrast();
+            boolean left = gap.distance(slotColors[i]) >= threshold;
+            boolean right = gap.distance(slotColors[i + 1]) >= threshold;
+            if (left || right) distinctGaps++;
+            if (left) distinctCenters |= 1 << i;
+            if (right) distinctCenters |= 1 << (i + 1);
         }
-        long averageSlotGreen = slotGreen / slotColors.length;
-        long averageGapGreen = gapGreen / 3;
-        return Math.abs(averageSlotGreen - averageGapGreen) < colors.minimumSlotGapGreenContrast();
+        // A single bright spot in a continuous bar can contrast with both gaps.
+        return distinctGaps >= 2 && Integer.bitCount(distinctCenters) >= 2;
     }
 
-    private static Rgb sample(
-            byte[] data,
-            int width,
-            int height,
-            double centerX,
-            double centerY,
-            Roi roi,
-            int frameWidth,
-            int frameHeight) {
-        int centerPixelX = (int) Math.round(centerX * frameWidth);
-        int centerPixelY = (int) Math.round(centerY * frameHeight);
-        int halfWidth = Math.max(1, (int) Math.round(roi.patchWidth() * frameWidth / 2.0));
-        int halfHeight = Math.max(1, (int) Math.round(roi.patchHeight() * frameHeight / 2.0));
+    private record Plane(ByteBuffer pixels, int width, int height, int rowStride, int pixelStride, boolean mirrored) {}
+
+    private Rgb sample(Plane plane, double centerX) {
+        return sample(plane, centerX, roi.centerY());
+    }
+
+    private Rgb sample(Plane plane, double centerX, double centerY) {
+        int width = plane.width();
+        int height = plane.height();
+        int centerPixelX = (int) Math.round(centerX * width);
+        if (plane.mirrored()) centerPixelX = width - centerPixelX;
+        int centerPixelY = (int) Math.round(centerY * height);
+        int halfWidth = Math.max(1, (int) Math.round(roi.patchWidth() * width / 2.0));
+        int halfHeight = Math.max(1, (int) Math.round(roi.patchHeight() * height / 2.0));
         int left = centerPixelX - halfWidth;
         int top = centerPixelY - halfHeight;
         int right = centerPixelX + halfWidth;
@@ -113,21 +202,26 @@ public final class CandidateChakraAnalyzer {
         long blue = 0;
         long count = 0;
         for (int y = top; y < bottom; y++) {
-            int row = y * width * 4;
+            int row = y * plane.rowStride();
             for (int x = left; x < right; x++) {
-                int offset = row + x * 4;
-                red += data[offset] & 0xff;
-                green += data[offset + 1] & 0xff;
-                blue += data[offset + 2] & 0xff;
+                int offset = row + x * plane.pixelStride();
+                red += plane.pixels().get(offset) & 0xff;
+                green += plane.pixels().get(offset + 1) & 0xff;
+                blue += plane.pixels().get(offset + 2) & 0xff;
                 count++;
             }
         }
         return count == 0 ? null : new Rgb((int) (red / count), (int) (green / count), (int) (blue / count));
     }
 
-    private enum Slot { EMPTY, LIT, UNKNOWN }
+    enum Slot { EMPTY, LIT, UNKNOWN }
 
-    private record Rgb(int red, int green, int blue) {}
+    private record Rgb(int red, int green, int blue) {
+        int distance(Rgb other) {
+            return Math.max(Math.abs(red - other.red),
+                    Math.max(Math.abs(green - other.green), Math.abs(blue - other.blue)));
+        }
+    }
 
     /** Relative screen coordinates and patch size for four slots in configured order. */
     public record Roi(
@@ -151,11 +245,13 @@ public final class CandidateChakraAnalyzer {
         }
 
         public static Roi initial() {
-            return new Roi(0.830, 0.0985, 0.0156, 0.005, 0.012);
+            // Xiaomi 15, 2670 x 1200. Diamond centers x = 2173, 2207, 2241, 2275.
+            return new Roi(2173.0 / 2670, 136.0 / 1200, 34.0 / 2670, 0.0038, 0.010);
         }
+
     }
 
-    /** RGB thresholds for the provisional blue and dark slot colors. */
+    /** Calibrated blue/gold rules plus a hue-independent fallback for the default profile. */
     public record ColorRules(
             int litBlueMinimum,
             int litGreenMinimum,
@@ -200,27 +296,39 @@ public final class CandidateChakraAnalyzer {
             }
         }
 
+        private static final ColorRules DEFAULT = new ColorRules(190, 155, 35, 55, 150,
+                100, 30, 30, 170, 110, 160);
+
         public static ColorRules initial() {
-            // Thresholds mirror the conservative offline candidate extractor.
-            return new ColorRules(190, 155, 35, 55, 150, 100, 30, 30,
-                    170, 110, 160);
+            return DEFAULT;
         }
 
         private Slot classify(Rgb color) {
-            int blueRedGap = color.blue() - color.red();
-            if (color.blue() > litBlueMinimum && color.green() > litGreenMinimum
+            return classify(color.red(), color.green(), color.blue());
+        }
+
+        Slot classify(int red, int green, int blue) {
+            int blueRedGap = blue - red;
+            if (blue > litBlueMinimum && green > litGreenMinimum
                     && blueRedGap > litBlueRedGap) {
                 return Slot.LIT;
             }
-            if (color.red() >= litGoldRedMinimum && color.green() >= litGoldGreenMinimum
-                    && color.blue() <= litGoldBlueMaximum) {
+            if (red >= litGoldRedMinimum && green >= litGoldGreenMinimum && blue <= litGoldBlueMaximum) {
                 return Slot.LIT;
             }
-            if (color.blue() > emptyBlueMinimumExclusive
-                    && color.blue() < emptyBlueMaximumExclusive
-                    && color.green() < emptyGreenMaximumExclusive
+            if (blue > emptyBlueMinimumExclusive
+                    && blue < emptyBlueMaximumExclusive
+                    && green < emptyGreenMaximumExclusive
                     && blueRedGap > emptyBlueRedGap) {
                 return Slot.EMPTY;
+            }
+            if (this == DEFAULT || equals(DEFAULT)) {
+                // The brightest channel may be red, green or blue. Reject white
+                // flashes, black bars and neutral gray rather than inferring a count.
+                int peak = Math.max(red, Math.max(green, blue));
+                int spread = peak - Math.min(red, Math.min(green, blue));
+                if (peak >= 180 && spread >= 42) return Slot.LIT;
+                if (peak >= 50 && peak <= 125 && spread >= 22) return Slot.EMPTY;
             }
             return Slot.UNKNOWN;
         }

@@ -18,6 +18,7 @@ android {
 
     defaultConfig {
         applicationId 'dev.huoying.captureapp'
+        manifestPlaceholders = [appLabel: '火影采集诊断']
         minSdk 31
         targetSdk 35
         versionCode configuredVersionCode
@@ -45,6 +46,11 @@ android {
     }
 
     buildTypes {
+        arena {
+            initWith debug
+            applicationIdSuffix '.arena'
+            manifestPlaceholders = [appLabel: '火影阵营计时']
+        }
         release {
             minifyEnabled false
             if (hasReleaseSigning) signingConfig signingConfigs.release

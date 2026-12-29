@@ -1,0 +1,210 @@
+package dev.huoying.capture;
+
+import dev.huoying.capture.CandidateChakraAnalyzer.ColorRules;
+import dev.huoying.capture.CandidateChakraAnalyzer.Roi;
+import dev.huoying.capture.CandidateChakraAnalyzer.Slot;
+import dev.huoying.recognition.ChakraObservation;
+
+import java.nio.ByteBuffer;
+
+/** Session-local HUD tracker. Only geometry and one sparse scan line survive a search. */
+final class AdaptiveChakraReader {
+    private static final int SEARCH_INTERVAL_MS = 200;
+    // Longer than the coordinator's 250 ms sample window. A layout
+    // change must never turn the last value from the old layout into a drop.
+    private static final int LOST_MS = 350;
+    private static final int CONFIRM_FRAMES = 3;
+    private final int width;
+    private final int height;
+    private final boolean mirrored;
+    private final ColorRules colors = ColorRules.initial();
+    private final Roi preset;
+    private final CandidateChakraAnalyzer primary;
+    private final CandidateChakraAnalyzer[] battleRows = new CandidateChakraAnalyzer[3];
+    private boolean trackingBattle;
+    private CandidateChakraAnalyzer active;
+    private Roi location;
+    private Roi pending;
+    private CandidateChakraAnalyzer probe;
+    private int confirmations;
+    private long lastGoodMs = -1;
+    private long nextSearchMs;
+    private long lastProbeMs;
+    private final int step;
+    private final int[] brightness;
+    private final Slot[] slots;
+
+    AdaptiveChakraReader(int width, int height) {
+        this(width, height, false);
+    }
+
+    AdaptiveChakraReader(int width, int height, boolean mirrored) {
+        this.width = width;
+        this.height = height;
+        this.mirrored = mirrored;
+        // A PC recording can have the same aspect ratio as a phone. Never
+        // select its HUD coordinates just from the display dimensions.
+        // The phone's left row is lower. Sample it from right to left so both
+        // layouts use the same empty-then-lit validation without copying a frame.
+        preset = mirrored ? new Roi(1 - 242.0 / 1280, 74.0 / 575, 16.0 / 1280, 0.0038, 0.010)
+                : Roi.initial();
+        primary = new CandidateChakraAnalyzer(preset, colors);
+        // Live battles place both rows at the same height. The left portrait
+        // shifts the row a few pixels, so sample the middle of that range.
+        int[] offsets = {0, -4, 4};
+        for (int i = 0; i < offsets.length; i++) {
+            double first = (mirrored ? 2670 - 447 : 2221) + offsets[i];
+            var roi = new Roi(first / 2670, 138.0 / 1200, 34.0 / 2670, 0.0038, 0.010);
+            battleRows[i] = new CandidateChakraAnalyzer(roi, colors);
+        }
+        active = primary;
+        location = preset;
+        step = Math.max(1, (int) Math.round(height / 480.0));
+        brightness = new int[width / step + 1];
+        slots = new Slot[brightness.length];
+    }
+
+    Roi location() {
+        return location;
+    }
+
+    int firstSlotX() {
+        int x = (int) Math.round(location.firstCenterX() * width);
+        return mirrored ? width - x : x;
+    }
+
+    ChakraObservation read(ByteBuffer source, int rowStride, int pixelStride, long now) {
+        // Recheck the battle row even if an earlier search is still reading
+        // portrait highlights. Never compare counts across a change of layout.
+        boolean partial = false;
+        for (var row : battleRows) {
+            var reading = row.read(source, width, height, rowStride, pixelStride, now, 1, mirrored);
+            if (reading != null && reading.fillRatio() == 1
+                    && !row.hasBrightCores(source, width, height, rowStride, pixelStride, mirrored)) continue;
+            if (reading == null || reading.fillRatio() == 0) {
+                if (!row.hasEmptyPrefix(source, width, height, rowStride, pixelStride, mirrored)) continue;
+                if (reading == null) {
+                    partial = true;
+                    continue;
+                }
+            }
+            if (!trackingBattle && lastGoodMs >= 0 && now - lastGoodMs <= LOST_MS) return null;
+            trackingBattle = true;
+            location = row.roi();
+            lastGoodMs = now;
+            probe = null;
+            return reading;
+        }
+        if (partial) {
+            probe = null;
+            return null;
+        }
+        if (trackingBattle && now - lastGoodMs <= LOST_MS) return null;
+        trackingBattle = false;
+        var result = active.read(source, width, height, rowStride, pixelStride, now, 1, mirrored);
+        if (result != null) {
+            location = active.roi();
+            lastGoodMs = now;
+            probe = null;
+            return result;
+        }
+        if (width <= height || (lastGoodMs >= 0 && now - lastGoodMs <= LOST_MS)) return null;
+
+        if (probe != null && now - lastProbeMs > 150) probe = null;
+        if (probe == null) {
+            if (now < nextSearchMs) return null;
+            nextSearchMs = now + SEARCH_INTERVAL_MS;
+            // A previously shifted layout may have returned to the normal position.
+            pending = active != primary && primary.read(source, width, height, rowStride,
+                    pixelStride, now, 1, mirrored) != null ? preset : search(source, rowStride, pixelStride);
+            if (pending == null) return null;
+            probe = pending.equals(preset) ? primary : new CandidateChakraAnalyzer(pending, colors);
+            confirmations = 0;
+        }
+        var reading = probe.read(source, width, height, rowStride, pixelStride, now, 1, mirrored);
+        if (reading == null) {
+            probe = null;
+            return null;
+        }
+        lastProbeMs = now;
+        if (++confirmations < CONFIRM_FRAMES) return null;
+        location = pending;
+        active = probe;
+        probe = null;
+        lastGoodMs = now;
+        return reading;
+    }
+
+    private Roi search(ByteBuffer source, int rowStride, int pixelStride) {
+        // Restrict the search to the opponent's side. Pitch is relative to height
+        // so that a centered, letterboxed replay can use the same geometry.
+        int left = (int) (width * 0.69) / step;
+        int right = (int) (width * 0.95) / step;
+        int minPitch = Math.max(4, (int) Math.round(height * 0.022 / step));
+        int maxPitch = (int) Math.round(height * 0.035 / step);
+        int bestScore = 0;
+        Roi best = null;
+        for (int y = (int) (height * 0.065); y < height * 0.16; y += step) {
+            int row = source.position() + y * rowStride;
+            for (int x = left; x <= right; x++) {
+                int column = mirrored ? width - 1 - x * step : x * step;
+                int offset = row + column * pixelStride;
+                int r = source.get(offset) & 255;
+                int g = source.get(offset + 1) & 255;
+                int b = source.get(offset + 2) & 255;
+                brightness[x] = (r + g + b + 3 * Math.max(r, Math.max(g, b))) / 6;
+                slots[x] = colors.classify(r, g, b);
+            }
+            for (int end = right - 1; end >= left + 3 * minPitch + 1; end--) {
+                if (slots[end] != Slot.LIT) continue;
+                for (int pitch = minPitch; pitch <= maxPitch; pitch++) {
+                    int start = end - 3 * pitch;
+                    if (start <= left) break;
+                    int score = score(start, pitch);
+                    if (score <= bestScore) continue;
+                    int spacing = pitch * step;
+                    var candidate = new Roi((double) (start * step) / width, (double) y / height,
+                            (double) spacing / width, 0.30 * spacing / width, 0.35 * spacing / height);
+                    // A single scan line is insufficient: validate all four full patches.
+                    var reader = new CandidateChakraAnalyzer(candidate, colors);
+                    var patch = reader.read(source, width, height, rowStride, pixelStride, 0, 1, mirrored);
+                    if (patch == null) continue;
+                    if (patch.fillRatio() == 1 && !reader.uniformFullRow(
+                            source, width, height, rowStride, pixelStride, mirrored)) continue;
+                    // A row across the tip of a diamond may look bright while
+                    // the surrounding patch is mostly dark. Keep searching.
+                    int lit = 0;
+                    for (int i = 0; i < 4; i++) {
+                        if (slots[start + pitch * i] == Slot.LIT) lit++;
+                    }
+                    if (patch.fillRatio() * 4 == lit) {
+                        best = candidate;
+                        bestScore = score;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private int score(int start, int pitch) {
+        int score = 0;
+        boolean lit = false;
+        for (int i = 0; i < 4; i++) {
+            int x = start + i * pitch;
+            Slot slot = slots[x];
+            if (slot == Slot.UNKNOWN || (lit && slot == Slot.EMPTY)
+                    || slots[x - 1] != slot || slots[x + 1] != slot) return 0;
+            lit |= slot == Slot.LIT;
+            // Require periodic contrast at all three gaps, including mixed rows.
+            if (i == 3) break;
+            int gap = brightness[x + pitch / 2];
+            int contrast = Math.abs(brightness[x] - gap);
+            int nextContrast = Math.abs(brightness[x + pitch] - gap);
+            if (contrast < 18 || nextContrast < 18) return 0;
+            if (slot == Slot.LIT && brightness[x] < gap + 35) return 0;
+            score += contrast + nextContrast;
+        }
+        return score;
+    }
+}

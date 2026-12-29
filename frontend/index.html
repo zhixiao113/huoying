@@ -107,9 +107,7 @@
             <label>名称置信度
               <input id="opponentConfidence" name="opponentConfidence" type="number" min="0" max="1" step="0.01" value="0.95" required />
             </label>
-            <label>替身置信度
-              <input id="substitutionConfidence" name="substitutionConfidence" type="number" min="0" max="1" step="0.01" value="0" required />
-            </label>
+            <input id="substitutionConfidence" name="substitutionConfidence" type="hidden" value="0" />
             <label>查克拉比例（可选）
               <input id="chakraFill" name="chakraFill" type="number" min="0" max="1" step="0.01" placeholder="0.72" />
             </label>
@@ -125,11 +123,11 @@
                 <button type="button" data-count="3" aria-pressed="false">3 格</button>
                 <button type="button" data-count="4" aria-pressed="false">4 格</button>
               </div>
-              <p class="microcopy">按亮起的菱形数填入比例。看不清时选“未知”。选择格数会将本帧替身置信度归零。</p>
+              <p class="microcopy">按对手亮起的菱形数填入比例，看不清时选“未知”。连续有效读数恰好减少一格时触发替身计时。</p>
             </div>
             <button type="submit" class="primary wide" disabled id="observationButton">提交识别帧</button>
           </form>
-          <p class="microcopy">连续高置信度帧由后端去抖。单独一次特效或查克拉变化不会被前端直接判定为替身。</p>
+          <p class="microcopy">两次有效读数需在 500 毫秒内提交。特效不参与判定，冷却期间再次掉格不会重置计时。</p>
         </article>
 
         <article class="panel" aria-labelledby="correctionHeading">
