@@ -1,0 +1,102 @@
+<resources>
+    <style name="InkTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#AD3022</item>
+        <item name="android:windowBackground">#F6F1E5</item>
+        <item name="android:statusBarColor">#F6F1E5</item>
+        <item name="android:navigationBarColor">#F6F1E5</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:textColorPrimary">#24241F</item>
+        <item name="android:textColorSecondary">#6C6257</item>
+    </style>
+    <style name="InkRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:minHeight">69dp</item>
+        <item name="android:orientation">horizontal</item>
+    </style>
+    <style name="InkText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:drawablePadding">8dp</item>
+        <item name="android:textColor">#24241F</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="InkText.Label">
+        <item name="android:fontFamily">serif</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+    <style name="InkText.Note">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">#6C6257</item>
+    </style>
+    <style name="InkLink" parent="android:Widget.Material.Button.Borderless">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingHorizontal">0dp</item>
+        <item name="android:textColor">#AD3022</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:drawablePadding">5dp</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+    <style name="InkAction" parent="android:Widget.Material.Button">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">19dp</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:background">@drawable/ink_action</item>
+        <item name="android:fontFamily">serif</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textSize">19sp</item>
+        <item name="android:textColor">#FFF9EC</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+    <style name="InkRule">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:background">#D6CEBD</item>
+    </style>
+    <style name="InkSlot">
+        <item name="android:layout_width">14dp</item>
+        <item name="android:layout_height">14dp</item>
+        <item name="android:background">@drawable/ink_slot</item>
+    </style>
+    <style name="InkIcon">
+        <item name="android:layout_width">20dp</item>
+        <item name="android:layout_height">20dp</item>
+        <item name="android:layout_marginEnd">10dp</item>
+    </style>
+    <string name="ink_app">火影阵营计时</string>
+    <string name="ink_update">检查更新</string>
+    <string name="ink_hero">忍法帖 · 替身计时，自动选边，单格触发</string>
+    <string name="ink_wait">等待对战</string>
+    <string name="ink_ready">战前准备</string>
+    <string name="ink_cooldown">替身冷却</string>
+    <string name="ink_seconds">秒</string>
+    <string name="ink_name">游戏昵称</string>
+    <string name="ink_name_hint">填写昵称</string>
+    <string name="ink_auto">用于自动选边</string>
+    <string name="ink_overlay">对战悬浮窗</string>
+    <string name="ink_overlay_on">显示敌方倒计时</string>
+    <string name="ink_overlay_off">仅震动提醒</string>
+    <string name="ink_once">每轮提醒一次</string>
+    <string name="ink_start">开始采集　→</string>
+    <string name="ink_stop">停止采集</string>
+    <string name="ink_privacy">画面仅在本机处理</string>
+    <string name="ink_version">v%1$s</string>
+    <string name="ink_expand">使用说明与诊断　﹀</string>
+    <string name="ink_collapse">收起说明与诊断　︿</string>
+    <string name="ink_release">打开发布页</string>
+    <string name="ink_running">采集中 · 请在 VS 加载页前切回游戏</string>
+    <string name="ink_running_title">对战中</string>
+    <string name="ink_right">我左 · 敌右</string>
+    <string name="ink_left">我右 · 敌左</string>
+    <string name="ink_slots">敌方查克拉 %1$d 格</string>
+</resources>

@@ -31,10 +31,11 @@ import dev.huoying.capture.CooldownReminder;
 
 import java.util.Locale;
 
-/** Minimal on-device capture diagnostic. It validates the Android bridge only. */
+/** Shared capture actions for the Arena home and developer diagnostics. */
 public final class MainActivity extends Activity {
     private static final int REQUEST_CAPTURE = 1001;
 
+    private InkHome home;
     private TextView status;
     private EditText playerName;
     private Button startButton;
@@ -99,9 +100,13 @@ public final class MainActivity extends Activity {
                     drops, longest, location, lastDrop, skips, rejected, frames, intent.getDoubleExtra(CaptureService.EXTRA_FPS, 0),
                     analyzed, intent.getDoubleExtra(CaptureService.EXTRA_BRIDGE_FPS, 0),
                     !picked ? (running ? "正在匹配加载页或对战血条上方的昵称。" : "") : diagnosis(longest, rejected, starts)));
+            if (home != null) {
+                home.render(running, side, slots, remaining);
+                if (message != null) home.message(message);
+            }
             playerName.setEnabled(!running);
             showOverlay.setEnabled(!running);
-            reminderButton.setEnabled(!running);
+            if (reminderButton != null) reminderButton.setEnabled(!running);
             startButton.setEnabled(!running);
             stopButton.setEnabled(running);
         }
@@ -119,9 +124,15 @@ public final class MainActivity extends Activity {
         } else {
             registerReceiver(statsReceiver, filter);
         }
-        buildUi();
-        updateStatus.setText("arena".equals(BuildConfig.BUILD_TYPE)
-                ? getString(R.string.arena_local) : "尚未检查更新。");
+        reminderSeconds = getPreferences(MODE_PRIVATE).getInt(
+                CaptureService.EXTRA_REMINDER_SECONDS, CooldownReminder.DEFAULT_SECONDS);
+        if ("arena".equals(BuildConfig.BUILD_TYPE)) {
+            buildArena();
+        } else {
+            buildUi();
+            updateStatus.setText("尚未检查更新。");
+        }
+        bindControls();
     }
 
     @Override protected void onResume() {
@@ -130,13 +141,15 @@ public final class MainActivity extends Activity {
     }
 
     private void updateOverlaySetting() {
-        showOverlay.setText(showOverlay.isChecked() ? R.string.overlay_on : R.string.overlay_off);
+        if (home != null) home.describeOverlay(showOverlay.isChecked());
+        else showOverlay.setText(showOverlay.isChecked() ? R.string.overlay_on : R.string.overlay_off);
         overlayButton.setVisibility(showOverlay.isChecked() ? View.VISIBLE : View.GONE);
         overlayButton.setText(Settings.canDrawOverlays(this) ? R.string.overlay_allowed : R.string.overlay_missing);
     }
 
     @Override protected void onPause() {
         super.onPause();
+        if (home != null) saveInlineReminder();
         getPreferences(MODE_PRIVATE).edit().putString("playerName", nickname()).apply();
     }
 
@@ -190,9 +203,7 @@ public final class MainActivity extends Activity {
                     input.selectAll();
                     return;
                 }
-                reminderSeconds = seconds;
-                getPreferences(MODE_PRIVATE).edit()
-                        .putInt(CaptureService.EXTRA_REMINDER_SECONDS, reminderSeconds).apply();
+                saveSeconds(seconds);
                 reminderButton.setText(getString(R.string.reminder_button, reminderSeconds));
                 dialog.dismiss();
             });
@@ -214,6 +225,58 @@ public final class MainActivity extends Activity {
         if (longest == 0) return "未读到对手四格，请确认共享整个屏幕并进入战斗。";
         if (longest < 10) return "四格读数断续，尚未连续读到 10 帧。请检查对手血条下方是否被遮挡。";
         return "已读到对手查克拉，等待稳定下降一格。";
+    }
+
+    private void saveSeconds(int value) {
+        if (value == reminderSeconds) return;
+        reminderSeconds = value;
+        getPreferences(MODE_PRIVATE).edit().putInt(CaptureService.EXTRA_REMINDER_SECONDS, value).apply();
+    }
+
+    private boolean saveInlineReminder() {
+        int seconds = home.readSeconds();
+        if (seconds < 0) return false;
+        saveSeconds(seconds);
+        return true;
+    }
+
+    private void buildArena() {
+        setContentView(R.layout.ink_home);
+        playerName = findViewById(R.id.player_name);
+        showOverlay = findViewById(R.id.overlay);
+        status = findViewById(R.id.status);
+        startButton = findViewById(R.id.start);
+        stopButton = findViewById(R.id.stop);
+        overlayButton = findViewById(R.id.overlay_settings);
+        updateButton = findViewById(R.id.update);
+        updateStatus = findViewById(R.id.update_status);
+        releaseButton = findViewById(R.id.release);
+        home = new InkHome(this, reminderSeconds, this::saveInlineReminder);
+        findViewById(R.id.vibrate).setOnClickListener(v -> home.message(getString(VibrationAlert.pulse(this)
+                ? R.string.vibration_sent : R.string.vibration_failed)));
+        findViewById(R.id.sound).setOnClickListener(v -> openSettings(Settings.ACTION_SOUND_SETTINGS, false));
+    }
+
+    private void bindControls() {
+        playerName.setText(getPreferences(MODE_PRIVATE).getString("playerName", ""));
+        showOverlay.setChecked(getPreferences(MODE_PRIVATE).getBoolean(PREF_OVERLAY, true));
+        showOverlay.setOnCheckedChangeListener((button, checked) -> {
+            if (checked && !requireNickname()) {
+                button.setChecked(false);
+                return;
+            }
+            getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_OVERLAY, checked).apply();
+            updateOverlaySetting();
+        });
+        startButton.setOnClickListener(view -> requestCapture());
+        stopButton.setEnabled(false);
+        stopButton.setOnClickListener(view -> stopCapture("已停止采集。"));
+        overlayButton.setOnClickListener(v -> {
+            if (requireNickname()) openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true);
+        });
+        updateButton.setOnClickListener(view -> checkUpdate());
+        releaseUrl = UpdateChecker.RELEASE_PAGE;
+        releaseButton.setOnClickListener(view -> openReleasePage());
     }
 
     private void buildUi() {
@@ -249,7 +312,6 @@ public final class MainActivity extends Activity {
         playerName.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
         playerName.setHint("必填，输入游戏昵称自动选边");
         playerName.setTextSize(16);
-        playerName.setText(getPreferences(MODE_PRIVATE).getString("playerName", ""));
         root.addView(playerName, new LinearLayout.LayoutParams(-1, -2));
         var fontHint = new TextView(this);
         fontHint.setText(R.string.name_font_hint);
@@ -260,18 +322,7 @@ public final class MainActivity extends Activity {
         showOverlay = new Switch(this);
         showOverlay.setTextSize(15);
         showOverlay.setMinHeight(Math.round(48 * density));
-        showOverlay.setChecked(getPreferences(MODE_PRIVATE).getBoolean(PREF_OVERLAY, true));
-        showOverlay.setOnCheckedChangeListener((button, checked) -> {
-            if (checked && !requireNickname()) {
-                button.setChecked(false);
-                return;
-            }
-            getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_OVERLAY, checked).apply();
-            updateOverlaySetting();
-        });
         root.addView(showOverlay, new LinearLayout.LayoutParams(-1, -2));
-        reminderSeconds = getPreferences(MODE_PRIVATE).getInt(
-                CaptureService.EXTRA_REMINDER_SECONDS, CooldownReminder.DEFAULT_SECONDS);
         reminderButton = new Button(this);
         reminderButton.setText(getString(R.string.reminder_button, reminderSeconds));
         reminderButton.setOnClickListener(v -> showReminderDialog());
@@ -290,12 +341,9 @@ public final class MainActivity extends Activity {
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         startButton = new Button(this);
         startButton.setText("开始采集");
-        startButton.setOnClickListener(view -> requestCapture());
         buttons.addView(startButton, new LinearLayout.LayoutParams(0, -2, 1));
         stopButton = new Button(this);
         stopButton.setText("停止");
-        stopButton.setEnabled(false);
-        stopButton.setOnClickListener(view -> stopCapture("已停止采集。"));
         buttons.addView(stopButton, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
 
@@ -307,9 +355,6 @@ public final class MainActivity extends Activity {
 
         var tools = new LinearLayout(this);
         overlayButton = new Button(this);
-        overlayButton.setOnClickListener(v -> {
-            if (requireNickname()) openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true);
-        });
         root.addView(overlayButton, new LinearLayout.LayoutParams(-1, -2));
         var vibrationHint = new TextView(this);
         vibrationHint.setText(R.string.vibration_hint);
@@ -334,12 +379,9 @@ public final class MainActivity extends Activity {
         updateButtons.setOrientation(LinearLayout.HORIZONTAL);
         updateButton = new Button(this);
         updateButton.setText("检查更新");
-        updateButton.setOnClickListener(view -> checkUpdate());
         updateButtons.addView(updateButton, new LinearLayout.LayoutParams(0, -2, 1));
         releaseButton = new Button(this);
         releaseButton.setText("打开发布页");
-        releaseUrl = UpdateChecker.RELEASE_PAGE;
-        releaseButton.setOnClickListener(view -> openReleasePage());
         updateButtons.addView(releaseButton, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(updateButtons, new LinearLayout.LayoutParams(-1, -2));
 
@@ -355,6 +397,7 @@ public final class MainActivity extends Activity {
     private void checkUpdate() {
         updateButton.setEnabled(false);
         releaseButton.setEnabled(false);
+        updateStatus.setVisibility(View.VISIBLE);
         updateStatus.setText("正在检查更新…");
         if (updateChecker != null) updateChecker.close();
         updateChecker = new UpdateChecker(this);
@@ -427,6 +470,13 @@ public final class MainActivity extends Activity {
     private void requestCapture() {
         if (startButton != null && !startButton.isEnabled()) return;
         if (!requireNickname()) return;
+        if (home != null) {
+            if (!saveInlineReminder()) {
+                home.focusSeconds();
+                return;
+            }
+            home.clearInput();
+        }
         if (!showOverlay.isChecked() && PlayerName.matcher(getAssets(), nickname()) == null) {
             playerName.setError("昵称含无法比对的字符，请开启悬浮窗后手选阵营");
             playerName.requestFocus();
@@ -453,7 +503,7 @@ public final class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQUEST_CAPTURE) return;
         if (resultCode != RESULT_OK || data == null) {
-            status.setText("用户取消了屏幕采集授权。");
+            reportStatus("用户取消了屏幕采集授权。");
             return;
         }
         startCapture(resultCode, data);
@@ -463,7 +513,7 @@ public final class MainActivity extends Activity {
         var metrics = new DisplayMetrics();
         Display display = getDisplay();
         if (display == null) {
-            status.setText("无法读取当前屏幕尺寸。");
+            reportStatus("无法读取当前屏幕尺寸。");
             startButton.setEnabled(true);
             stopButton.setEnabled(false);
             return;
@@ -485,9 +535,10 @@ public final class MainActivity extends Activity {
         service.putExtra(CaptureService.EXTRA_REMINDER_SECONDS, reminderSeconds);
         service.putExtra(CaptureService.EXTRA_PLAYER_NAME, nickname());
         startForegroundService(service);
+        if (home != null) home.render(true, null, -1, 0);
         playerName.setEnabled(false);
         showOverlay.setEnabled(false);
-        reminderButton.setEnabled(false);
+        if (reminderButton != null) reminderButton.setEnabled(false);
         startButton.setEnabled(false);
         stopButton.setEnabled(true);
         status.setText(String.format(Locale.ROOT, "采集中，等待帧……\n尺寸 %d×%d", frameWidth, frameHeight));
@@ -496,12 +547,18 @@ public final class MainActivity extends Activity {
     private void stopCapture(String message) {
         playerName.setEnabled(true);
         showOverlay.setEnabled(true);
-        reminderButton.setEnabled(true);
+        if (reminderButton != null) reminderButton.setEnabled(true);
         startForegroundService(new Intent(this, CaptureService.class)
                 .setAction(CaptureService.ACTION_STOP));
         startButton.setEnabled(true);
         stopButton.setEnabled(false);
-        if (message != null) status.setText(message);
+        if (home != null) home.render(false, null, -1, 0);
+        if (message != null) reportStatus(message);
+    }
+
+    private void reportStatus(String message) {
+        status.setText(message);
+        if (home != null) home.message(message);
     }
 
     @Override
