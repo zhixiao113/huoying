@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>火影阵营计时 · 界面试用</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e8e6e0;color:#292822;font:14px "Microsoft YaHei",sans-serif}
+main{width:min(1280px,96%);margin:auto;padding:32px 12px}
+header,nav{display:flex;align-items:center;justify-content:space-between;gap:16px}
+h1{font-size:24px;margin:0;letter-spacing:1px}p{font-size:13px;color:#605f5a}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:2vw}article{min-width:0}
+nav{padding:22px 1px 13px}b{font-size:17px}i{font:italic bold 16px Georgia;color:#a6472d;margin-right:10px}
+a{color:inherit;text-decoration:none;border-bottom:1px solid #a4a19b;font-size:13px;padding-bottom:2px}
+iframe{width:100%;height:800px;border:0;border-radius:24px;box-shadow:0 14px 33px #2624201a;background:#151619}
+@media(max-width:1020px){section{grid-template-columns:1fr}header{display:block}main{max-width:450px;padding:20px 4px}iframe{height:825px}}
+</style>
+<main><header><h1>火影阵营计时</h1><p>交互原型　/　试改震动秒数、切换悬浮窗或开始模拟对战。不会采集屏幕或联网。</p></header>
+<section>
+<article><nav><b><i>01</i>暮火忍村</b><a href="ember.html">单独查看 ↗</a></nav><iframe title="暮火忍村" src="ember.html"></iframe></article>
+<article><nav><b><i>02</i>水墨封印</b><a href="ink.html">单独查看 ↗</a></nav><iframe title="水墨封印" src="ink.html"></iframe></article>
+<article><nav><b><i>03</i>雷遁战术</b><a href="volt.html">单独查看 ↗</a></nav><iframe title="雷遁战术" src="volt.html"></iframe></article>
+</section></main></html>

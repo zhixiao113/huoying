@@ -1,0 +1,115 @@
+*{box-sizing:border-box}
+:root{font-family:"Microsoft YaHei","PingFang SC",sans-serif;font-synthesis:weight}
+body{margin:0;--accent:#ff8340;--surface:#201e21;--muted:#b3a8a6;--line:#393437;--paper:#151317;--ink:#fff2de;--contrast:#221309;color:var(--ink);background:var(--paper)}
+main{max-width:460px;margin:auto;position:relative;isolation:isolate;min-height:100dvh;overflow:hidden}
+button,input{font:inherit;color:inherit;border:0;background:none;padding:0}
+button,label,input[type=checkbox]{cursor:pointer}
+button,header,header div,.status,.row,.sub,footer,.buzz label{display:flex;align-items:center}
+button{justify-content:center;gap:6px;min-height:40px;font-size:13px}
+button:active{transform:scale(.975)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+svg{width:19px;height:19px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7;fill:none;flex:none}
+header,.status,.sub{justify-content:space-between}
+header{padding:7px 5.8%;font-weight:700;letter-spacing:1px;font-size:15px;position:relative;z-index:1}
+header div{gap:8px}
+header div svg{width:24px;height:24px;color:var(--accent)}
+header button{font-size:12px;font-weight:400}
+header button svg,button#test svg,footer svg{width:15px;height:15px}
+.art{height:clamp(220px,64vw,274px);position:relative;background: url(ember.svg) center bottom/cover no-repeat}
+.title{position:absolute;top:32%;left:6%}
+h1,h2,p{margin:0}
+h1{font-size:clamp(36px,11vw,50px);letter-spacing:2px;font-weight:1000;line-height:1.35}
+em{font:700 10px monospace;letter-spacing:2px}
+.title p{font-size:12px;letter-spacing:1px;margin-top:6px}
+.center{display:none}
+.status{background:var(--surface);margin:-18px 5.8% 0;padding:16px 5%;position:relative;border-radius:14px;font-size:13px;gap:6px}
+#state{display:flex;align-items:center;gap:7px;font-weight:700}
+#state:before{content:'';width:7px;height:7px;border-radius:100%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+.bars{display:flex;gap:3px;transform:skewX(-18deg)}
+.bars i{display:block;background:var(--accent);width:10px;height:13px}
+.active i:last-child{opacity:.15}
+.cd{color:var(--muted);font-size:12px}
+strong{font:700 20px Arial;color:var(--ink);font-variant-numeric:tabular-nums}
+.settings{padding:0 5.8% 14px}
+.sub{margin:18px 0 8px}
+h2{font-size:17px;letter-spacing:1px}
+#test{color:var(--accent)}
+fieldset{border:0;background:var(--surface);border-radius:16px;min-width:0;margin:0;padding:0 5%}
+fieldset:disabled{opacity:.7}
+.row{min-height:74px;font-size:15px;gap:11px}
+.row+.row{border-top:1px solid var(--line)}
+.row>svg{color:var(--accent)}
+.row span{font-weight:600;margin-right:auto;white-space:nowrap}
+.row small{display:block;font-size:11px;font-weight:400;letter-spacing:.3px;margin-top:4px;color:var(--muted)}
+.name input{min-width:0;width:40%;height:40px;text-align:right}
+.name svg:last-child{width:15px;color:var(--muted)}
+.overlay input{appearance:none;width:44px;height:25px;background:var(--line);margin:0;border-radius:20px;padding:3px;transition:background .2s}
+.overlay input:before{display:block;content:"";width:19px;height:19px;background:white;border-radius:100%;transition:transform .2s}
+.overlay input:checked{background:var(--accent)}
+.overlay input:checked:before{transform:translateX(19px)}
+.buzz label{gap:6px;font-size:13px;white-space:nowrap}
+.buzz input{appearance:textfield;width:39px;height:36px;border:1px solid var(--accent);color:var(--accent);text-align:center;font:bold 19px Arial;border-radius:8px}
+.buzz input::-webkit-inner-spin-button,.buzz input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.buzz input:invalid{border-color:#ff4b50}
+#start,dialog button{background:var(--accent);color:var(--contrast);width:100%;border-radius:14px;margin-top:22px;min-height:56px;font-weight:bold;font-size:17px;letter-spacing:3px;gap:12px}
+#start svg{stroke-width:2.4}
+footer{margin-top:16px;gap:6px;font:12px "Microsoft YaHei",sans-serif;color:var(--muted)}
+footer span{margin-left:auto;font:12px monospace}
+output:not(:empty){position:absolute;left:50%;transform:translateX(-50%);bottom:128px;border:1px solid var(--accent);background:var(--paper);color:var(--ink);padding:12px 20px;white-space:nowrap;border-radius:10px;box-shadow:0 8px 22px #0003}
+dialog{width:min(320px,90%);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:24px}
+dialog::backdrop{background:#0008}
+dialog p{margin:14px auto;color:var(--muted);font-size:14px;line-height:1.7}
+.ember header{position:absolute;inset:0 0 auto;color:#fff6ec}
+.ember .title{top:28%;text-shadow:0 2px 12px #350e15}
+.ember h1{transform:skew(-9deg);font-family:"STKaiti","KaiTi",serif;font-size:clamp(42px,13vw,59px);text-shadow:2px 3px #5b1c23;letter-spacing:0}
+.ember .art{height:clamp(248px,69vw,295px);background-image:linear-gradient(transparent 88%,var(--paper)),url(ember.svg)}
+.ember .status{border:1px solid #643f30;background:linear-gradient(110deg,#34241e,#211c1d)}
+.ember #start{background:linear-gradient(110deg,#ffad53,#ff6c32);box-shadow:0 8px 25px #f452171c}
+.ember h2:before{content:"";display:inline-block;width:5px;height:15px;background:var(--accent);margin-right:9px;transform:skew(-15deg);vertical-align:-1px}
+.ink{--accent:#ad3022;--line:#c7bfad;--muted:#756a5c;--paper:#f6f1e5;--surface:#f6f1e5;--ink:#24241f;--contrast:#fff9ec}
+.ink main{background:repeating-linear-gradient(103deg,#9c6d3107 0 1px,transparent 1px 4px)}
+.ink header,.ink h2,.ink #start,.ink .row span{font-family:"SimSun","Songti SC",serif}
+.ink header{border-bottom:1px solid var(--line)}
+.ink header div svg{background:var(--accent);padding:3px;color:var(--contrast);border-radius:4px}
+.ink .art{background-image:url(ink.svg);background-size:100% auto;background-position:center;height:clamp(196px,57vw,248px)}
+.ink .title{top:21%;left:8%}
+.ink h1{font:900 clamp(34px,10vw,46px)/1.1 "KaiTi","STKaiti",serif;max-width:2.3em;letter-spacing:.08em;margin:9px 0}
+.ink em{color:var(--accent);font-size:12px;font-family:"SimSun",serif}
+.ink .status{padding:12px 2%;border-radius:0;background:none;border-top:3px double var(--ink);border-bottom:1px solid var(--ink);margin-top:0}
+.ink fieldset{padding:0;background:none}
+.ink .row{min-height:69px}
+.ink .row span{font-size:17px}
+.ink .row small{font-family:"Microsoft YaHei",sans-serif}
+.ink .sub{margin:11px 0 0}
+.ink .sub:after{content:"";flex:1;border-top:1px solid var(--line);margin:0 16px}
+.ink #test{order:1}
+.ink #start{border-radius:2px;outline:1px solid #f2c8a9;outline-offset:-5px;font-size:19px}
+.ink .buzz input{border-width:0 0 2px;border-radius:0}
+.volt{--accent:#63ebff;--muted:#92abbf;--ink:#e9f5ff;--contrast:#001831;--surface:#0e2031;--line:#263c50;--paper:#08121f}
+.volt main{background:linear-gradient(transparent 15%,var(--paper) 53%),repeating-linear-gradient(90deg,#16304677 0 1px,transparent 1px 24px),repeating-linear-gradient(#16304677 0 1px,transparent 1px 24px)}
+.volt header{border-bottom:1px solid var(--line)}
+.volt header button,.volt .title{color:var(--accent)}
+.volt .art{background:url(volt.svg) center center /100% 100% no-repeat;height:min(56vw,240px)}
+.volt .title{left:6%;top:9%}
+.volt h1{font-size:20px;font-style:italic;color:var(--ink)}
+.volt .title p{display:none}
+.volt .center{display:flex;position:absolute;inset:0;flex-direction:column;justify-content:center;align-items:center;font:italic 800 32px/1 Arial;color:#fff;text-shadow:0 0 12px #46daff}
+.volt .center small{font:10px monospace;color:var(--accent);letter-spacing:2px}
+.volt .status{background:none;border-bottom:1px solid var(--line);margin-top:0;border-radius:0;padding:12px 0}
+.volt .bars i{width:14px;box-shadow:0 0 10px #1ca8ff70}
+.volt .sub{margin-top:10px}
+.volt h2:before{content:"//";font:italic 900 18px Arial;color:var(--accent);margin-right:8px}
+.volt fieldset{background:none;padding:0}
+.volt .row{min-height:65px;padding:0 4%;background:linear-gradient(110deg,#112539,#0d1b2c);border-left:2px solid #305c78}
+.volt .row+.row{border-top:none;margin-top:6px}
+.volt .buzz{border-color:var(--accent)}
+.volt .buzz input{border-radius:2px}
+.volt .overlay input,.volt .overlay input:before{border-radius:3px}
+.volt .overlay input:checked:before{background:#063247}
+.volt #start{background:linear-gradient(105deg,#66f6fa,#47b9ff);border-radius:0;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
+@media(max-width:360px){
+ .row{gap:6px;font-size:14px}.row small{font-size:10px}.buzz label{font-size:12px;gap:3px}.buzz input{width:31px}
+ .status{padding-inline:3%}.bars i,.volt .bars i{width:8px}.ink .row span{font-size:15px}
+ .ember .art{background-size:100% 100%}.title p{letter-spacing:0;font-size:11px}
+}
+@media(max-width:316px){.row>svg:first-child,.bars{display:none}}

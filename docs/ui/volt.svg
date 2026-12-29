@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 410 250">
+<defs>
+<linearGradient id="edge" x2="1" y2=".7"><stop stop-color="#e1fffe"/><stop offset=".5" stop-color="#62eaff"/><stop offset="1" stop-color="#3f6cf6"/></linearGradient>
+<radialGradient id="glow"><stop stop-color="#227ad7" stop-opacity=".62"/><stop offset="1" stop-color="#07101d" stop-opacity="0"/></radialGradient>
+<g id="blade"><path d="M-25 -26L-1 -115 23 -70 32 -30 16 -16Z" fill="#113865" stroke="#51e9ff"/>
+<path d="M-25 -26L-1 -115 0 -64 -13 -30Z" fill="url(#edge)"/>
+<path d="M-1 -115L21 -69 15 -51 5 -56Z" fill="#4f80ba"/>
+<path d="M5 -49L12 -44 13 -31 2 -36Z" fill="#6df8fc"/></g>
+<g id="bolts" fill="none" stroke="#69eaff"><path d="M-208 -15L-164 -19 -145 -36 -154 -21 -118 -32 -127 -22 -77 -12 -60 -29 -76 2 -105 -2 -99 6 -145 -5 -166 14 -163 2 -211 6M-128 -25L-154 -53 -150 -62 -178 -87M-83 11L-118 25 -141 56 -140 36 -170 53"/></g>
+</defs>
+<ellipse cx="205" cy="125" rx="205" ry="190" fill="url(#glow)"/>
+<g transform="translate(205 125)">
+<g fill="none" stroke="#45b6e4"><circle r="119" stroke-dasharray="1 6" stroke-width="4"/><circle r="108" opacity=".5"/>
+<circle r="96" stroke-width="2" stroke-dasharray="95 17 11 6 4 18"/><circle r="77" opacity=".6" stroke-dasharray="3 6"/></g>
+<use href="#bolts"/><use href="#bolts" transform="rotate(180)"/>
+<g transform="rotate(36)"><use href="#blade"/><use href="#blade" transform="rotate(90)"/><use href="#blade" transform="rotate(180)"/><use href="#blade" transform="rotate(270)"/></g>
+<circle r="43" fill="#0c1726" stroke="#9cf8ff" stroke-width="2"/><circle r="38" fill="#0b1f34" stroke="#306a8d"/>
+</g></svg>
