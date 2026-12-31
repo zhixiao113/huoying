@@ -27,6 +27,11 @@ public final class RecognitionCoordinator {
     private final OfflineRecognitionProfile profile;
     private final ChakraTracker chakra;
     private final SubstitutionFusion fusion;
+    private final NinjaCatalog catalog;
+    private final long maxSampleGapMs;
+    private NinjaName fighter;
+    private NinjaRule rule;
+    private long lastReadingMs = -1;
     private long lastFrameMs = -1;
     private int consecutiveHighFrames;
     private long lastHighFrameMs = Long.MIN_VALUE;
@@ -41,6 +46,12 @@ public final class RecognitionCoordinator {
     /** Each accepted decrease of exactly one of the four opponent slots is a substitution. */
     public static RecognitionCoordinator singleSlot(CooldownTimer timer, ChakraRule rule) {
         return new RecognitionCoordinator(timer, OfflineRecognitionProfile.initial(), Mode.SINGLE_SLOT, rule);
+    }
+
+    /** Only the capture path opts into fighter-specific decisions. */
+    public static RecognitionCoordinator withNinjaRules(CooldownTimer timer, ChakraRule rule, NinjaCatalog catalog) {
+        return new RecognitionCoordinator(timer, OfflineRecognitionProfile.initial(), Mode.SINGLE_SLOT, rule,
+                Objects.requireNonNull(catalog));
     }
 
     public static RecognitionCoordinator fused(CooldownTimer timer, OfflineRecognitionProfile profile) {
@@ -58,6 +69,13 @@ public final class RecognitionCoordinator {
 
     private RecognitionCoordinator(CooldownTimer timer, OfflineRecognitionProfile profile,
                                    Mode mode, ChakraRule chakraRule) {
+        this(timer, profile, mode, chakraRule, null);
+    }
+
+    private RecognitionCoordinator(CooldownTimer timer, OfflineRecognitionProfile profile,
+                                   Mode mode, ChakraRule chakraRule, NinjaCatalog catalog) {
+        this.catalog = catalog;
+        this.maxSampleGapMs = chakraRule.maxSampleGapMs();
         this.mode = mode;
         this.fusion = mode == Mode.FUSED ? new SubstitutionFusion() : null;
         this.timer = Objects.requireNonNull(timer, "timer");
@@ -70,7 +88,24 @@ public final class RecognitionCoordinator {
         return accept(frame, null);
     }
 
-    public synchronized Outcome accept(FrameObservation frame, ChakraObservation reading) {
+    public Outcome accept(FrameObservation frame, ChakraObservation reading) {
+        return accept(frame, reading, null);
+    }
+
+    /** A missing name means no fresh identification. Only a new round replaces a confirmed fighter. */
+    public synchronized Outcome accept(FrameObservation frame, ChakraObservation reading, NinjaName confirmedName) {
+        return accept(frame, reading, confirmedName, BattleEvidence.UNKNOWN);
+    }
+
+    public synchronized Outcome accept(FrameObservation frame, ChakraObservation reading, NinjaName confirmedName,
+                                       BattleEvidence battle) {
+        return acceptCapture(frame, reading, confirmedName, battle, frame.capturedAtMs());
+    }
+
+    /** Keep the tracker on confirmation time. Only a confirmed pair can date a drop to the preceding frame. */
+    public synchronized Outcome acceptCapture(FrameObservation frame, ChakraObservation reading,
+                                              NinjaName confirmedName, BattleEvidence battle, long firstSeenMs) {
+        Objects.requireNonNull(battle);
         Objects.requireNonNull(frame, "frame");
         if (reading != null && (reading.round() != frame.round() || reading.capturedAtMs() != frame.capturedAtMs())) {
             throw new IllegalArgumentException("chakra and visual evidence must belong to the same frame");
@@ -86,6 +121,11 @@ public final class RecognitionCoordinator {
             return new Outcome(false, CooldownTimer.Decision.DUPLICATE_OR_OUT_OF_ORDER,
                     reading == null ? ChakraTracker.Decision.RESET : ChakraTracker.Decision.OUT_OF_ORDER, timer.snapshot());
         }
+        if (firstSeenMs != frame.capturedAtMs() && (mode != Mode.SINGLE_SLOT || reading == null
+                || firstSeenMs < 0 || firstSeenMs != lastFrameMs
+                || frame.capturedAtMs() - firstSeenMs > maxSampleGapMs)) {
+            throw new IllegalArgumentException("first sighting must be the previous frame of this round");
+        }
         lastFrameMs = frame.capturedAtMs();
         var chakraDecision = reading == null ? ChakraTracker.Decision.RESET : chakra.observe(reading);
 
@@ -97,12 +137,8 @@ public final class RecognitionCoordinator {
         }
 
         if (mode == Mode.SINGLE_SLOT) {
-            var decision = CooldownTimer.Decision.LOW_CONFIDENCE;
-            if (chakraDecision == ChakraTracker.Decision.DECREASED
-                    && chakra.snapshot().decrease() == 0.25 && reading.fillRatio() * 4 % 1 == 0) {
-                decision = timer.observe(new CooldownTimer.Event(frame.round(), frame.capturedAtMs(),
-                        CooldownTimer.Side.OPPONENT, reading.confidence()));
-            }
+            var event = interpretChakra(confirmedName, reading, chakraDecision, battle, firstSeenMs);
+            var decision = event == null ? CooldownTimer.Decision.LOW_CONFIDENCE : timer.observe(event);
             return new Outcome(opponentAccepted, decision, chakraDecision, timer.snapshot());
         }
 
@@ -133,8 +169,36 @@ public final class RecognitionCoordinator {
         return new Outcome(opponentAccepted, decision, chakraDecision, timer.snapshot());
     }
 
+    private CooldownTimer.Event interpretChakra(NinjaName confirmedName, ChakraObservation reading,
+                                                ChakraTracker.Decision decision, BattleEvidence battle, long firstSeenMs) {
+        if (catalog != null && fighter == null && confirmedName != null) {
+            fighter = confirmedName;
+            rule = catalog.newRule(fighter);
+        }
+        CooldownTimer.Event drop = null;
+        if (decision == ChakraTracker.Decision.DECREASED
+                && chakra.snapshot().decrease() == 0.25 && reading.fillRatio() * 4 % 1 == 0) {
+            drop = new CooldownTimer.Event(trackedRound, firstSeenMs, CooldownTimer.Side.OPPONENT, reading.confidence());
+        }
+        if (rule == null) return drop;
+
+        if (lastReadingMs >= 0 && lastFrameMs - lastReadingMs > maxSampleGapMs) {
+            rule.discardEvidence();
+            lastReadingMs = -1;
+        }
+        boolean valid = reading != null && decision != ChakraTracker.Decision.LOW_CONFIDENCE;
+        if (valid) lastReadingMs = lastFrameMs;
+        return rule.observe(new NinjaRule.Sample(lastFrameMs, valid ? reading : null, decision, drop, battle));
+    }
+
     public synchronized ChakraTracker.Snapshot chakraSnapshot() {
         return chakra.snapshot();
+    }
+
+    public synchronized NinjaName fighter() { return fighter; }
+
+    public synchronized NinjaCatalog.Status ninjaStatus() {
+        return catalog == null ? NinjaCatalog.Status.EMPTY : catalog.status(fighter);
     }
 
     public synchronized void correct(long remainingMs) {
@@ -148,10 +212,14 @@ public final class RecognitionCoordinator {
         chakra.nextRound();
         trackedRound = timer.snapshot().round();
         lastFrameMs = -1;
+        fighter = null;
+        rule = null;
         resetEvidence();
     }
 
     private void resetEvidence() {
+        lastReadingMs = -1;
+        if (rule != null) rule.discardEvidence();
         consecutiveHighFrames = 0;
         lastHighFrameMs = Long.MIN_VALUE;
         armed = true;

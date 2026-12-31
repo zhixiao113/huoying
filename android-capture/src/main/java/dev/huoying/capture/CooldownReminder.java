@@ -28,7 +28,7 @@ public final class CooldownReminder {
     }
 
     public long nextCheckDelayMs(long remainingMs) {
-        long untilReminder = remainingMs - leadMs;
-        return untilReminder > 0 ? Math.min(100, untilReminder) : 100;
+        // Display rounds up to tenths. All reminder thresholds and zero fall on these boundaries.
+        return remainingMs > 0 ? 1 + (remainingMs - 1) % 100 : 100;
     }
 }

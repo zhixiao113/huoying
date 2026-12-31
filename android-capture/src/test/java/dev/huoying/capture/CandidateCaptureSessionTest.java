@@ -1,9 +1,19 @@
 package dev.huoying.capture;
 
+import dev.huoying.recognition.NinjaCatalog;
+import dev.huoying.recognition.NinjaName;
+import dev.huoying.recognition.NinjaRule;
+import dev.huoying.recognition.ChakraObservation;
+import dev.huoying.recognition.ChakraRule;
+import dev.huoying.recognition.FrameObservation;
+import dev.huoying.recognition.RecognitionCoordinator;
+import dev.huoying.timer.CooldownRule;
 import dev.huoying.timer.CooldownTimer;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -15,6 +25,137 @@ class CandidateCaptureSessionTest {
     private final ByteBuffer buffer = ByteBuffer.allocate(OFFSET + HEIGHT * STRIDE).position(OFFSET);
     private long now = 9_000_000;
     private final CandidateCaptureSession session = new CandidateCaptureSession(WIDTH, HEIGHT, () -> now);
+
+    private static final NinjaName TEST_NAME = new NinjaName("测试·甲[版本]");
+
+    @Test void emptyCatalogMatchesSingleSlotTimingAndReminderCount() {
+        double confidence = CandidateChakraAnalyzer.CANDIDATE_CONFIDENCE;
+        var timer = new CooldownTimer(new CooldownRule("huoying", "substitution", 15_000,
+                confidence, 1_000), () -> now);
+        var original = RecognitionCoordinator.singleSlot(timer, new ChakraRule(confidence, 0.25, 250));
+        int previous = -1;
+        long deadline = 0;
+        for (int slots : new int[]{3, 3, 2, 2, 1, 1}) {
+            var stats = feed(session, slots, null);
+            var reference = original.acceptCapture(new FrameObservation(1, now, "", 0, 0),
+                    slots == previous ? new ChakraObservation(1, now, slots / 4.0, confidence) : null,
+                    null, dev.huoying.recognition.BattleEvidence.UNKNOWN, slots == previous ? now - 33 : now);
+            previous = slots;
+            if (reference.substitutionDecision() == CooldownTimer.Decision.STARTED) deadline = now - 33 + 15_000;
+            assertEquals(reference, stats.outcome());
+            assertEquals(deadline, stats.reminderDeadline());
+        }
+        var before = new CooldownReminder();
+        var after = new CooldownReminder();
+        int reminders = 0;
+        for (long tick = now; tick <= deadline; tick += 50) {
+            boolean due = after.due(deadline, tick);
+            assertEquals(before.due(timer.deadlineMs(), tick), due);
+            if (due) reminders++;
+        }
+        assertEquals(1, reminders);
+    }
+
+    @Test void absentDisabledUnknownAndBrokenDefinitionsUseTheBaseRule() {
+        var disabled = new NinjaCatalog.Entry("off", "停用", "", List.of(), "skip", Map.of(), false, "", "");
+        var valid = NinjaCatalog.load(List.of(disabled), Map.of("skip", params -> () -> sample -> null));
+        verifyFallback(valid, null, NinjaCatalog.Status.UNCONFIRMED);
+        verifyFallback(valid, TEST_NAME, NinjaCatalog.Status.UNKNOWN);
+        verifyFallback(valid, new NinjaName("停用"), NinjaCatalog.Status.DISABLED);
+        verifyFallback(NinjaCatalog.load(List.of(disabled), Map.of()), TEST_NAME, NinjaCatalog.Status.INVALID);
+    }
+
+    private void verifyFallback(NinjaCatalog catalog, NinjaName name, NinjaCatalog.Status expected) {
+        var target = new CandidateCaptureSession(WIDTH, HEIGHT, () -> now, CandidateCaptureSession.PlayerSide.LEFT, catalog);
+        for (int n : new int[]{3, 3, 2}) feed(target, n, name);
+        assertEquals(1, feed(target, 2, null).starts());
+        assertEquals(expected, target.ninjaStatus());
+    }
+
+    private CandidateCaptureSession customSession() {
+        var entry = new NinjaCatalog.Entry("test", TEST_NAME.key(), "test", List.of(), "delayed",
+                Map.of("waitMs", "150"), true, "test", "test");
+        var catalog = NinjaCatalog.load(List.of(entry), Map.of("delayed", params -> {
+            int waitMs = Integer.parseInt(params.get("waitMs"));
+            return () -> new NinjaRule() {
+                private CooldownTimer.Event pending;
+
+                @Override public void discardEvidence() { pending = null; }
+
+                @Override public CooldownTimer.Event observe(Sample sample) {
+                    if (sample.singleDrop() != null) {
+                        pending = sample.reading().fillRatio() == 0.25 ? sample.singleDrop() : null;
+                    }
+                    if (pending == null || sample.capturedAtMs() - pending.observedAtMs() < waitMs) return null;
+                    var event = pending;
+                    pending = null;
+                    return event;
+                }
+            };
+        }));
+        return new CandidateCaptureSession(WIDTH, HEIGHT, () -> now, CandidateCaptureSession.PlayerSide.LEFT, catalog);
+    }
+
+    private CandidateCaptureSession.Stats feed(CandidateCaptureSession target, int slots, NinjaName name) {
+        battleRow(slots, 2221, 34);
+        return target.submit(buffer, STRIDE, 4, now += 33, name);
+    }
+
+    @Test void specialRuleUpdatesBaselineWithoutStartingAndBackdatesConfirmation() {
+        var custom = customSession();
+        feed(custom, 3, TEST_NAME);
+        feed(custom, 3, null);
+        feed(custom, 2, null);
+        var ignored = feed(custom, 2, null);
+        assertEquals(NinjaCatalog.Status.MATCHED, custom.ninjaStatus());
+        assertEquals(2, ignored.confirmedSlots());
+        assertEquals(1, ignored.singleDrops());
+        assertEquals(0, ignored.starts());
+        feed(custom, 1, null);
+        long spent = now;
+        var pending = feed(custom, 1, null);
+        assertEquals(2, pending.singleDrops());
+        assertEquals(0, pending.reminderDeadline());
+        now = spent + 150;
+        var active = custom.submit(buffer, STRIDE, 4, now);
+        assertEquals(1, active.starts());
+        assertEquals(14_850, active.outcome().snapshot().remainingMs());
+        assertEquals(14_850, active.remainingMs(now));
+        assertEquals(spent + 15_000, active.reminderDeadline());
+        assertTrue(new CooldownReminder().due(active.reminderDeadline(), spent + 14_000));
+        assertEquals(0, feed(custom, 1, null).cooldownSkips());
+    }
+
+    @Test void gapDiscardsPendingEvidenceAndDefeatReleasesIdentity() {
+        var custom = customSession();
+        for (int n : new int[]{2, 2, 1, 1}) feed(custom, n, TEST_NAME);
+        now += 251;
+        feed(custom, 0, null);
+        var recovered = feed(custom, 0, null);
+        assertEquals(1, recovered.singleDrops());
+        assertEquals(0, recovered.starts());
+        assertEquals(NinjaCatalog.Status.MATCHED, custom.ninjaStatus());
+        for (int n : new int[]{2, 2, 1, 1}) feed(custom, n, null);
+        cross(2416, 0x6cd4fbff);
+        feed(custom, 1, TEST_NAME);
+        assertTrue(feed(custom, 1, TEST_NAME).defeated());
+        assertEquals(NinjaCatalog.Status.UNCONFIRMED, custom.ninjaStatus());
+        cross(2416, 0);
+        for (int n = 0; n < 8; n++) assertEquals(0, feed(custom, 3, null).starts());
+        feed(custom, 2, null);
+        assertEquals(1, feed(custom, 2, null).starts());
+    }
+
+    @Test void emptyCatalogAcceptsExactly250msBetweenStableCountsButNot251() {
+        assertEquals(NinjaCatalog.Status.EMPTY, session.ninjaStatus());
+        for (int gap : new int[]{251, 250}) {
+            feed(session, 3, null);
+            feed(session, 3, null);
+            now += gap - 66;
+            feed(session, 2, null);
+            assertEquals(gap == 250 ? 1 : 0, feed(session, 2, null).starts());
+        }
+    }
 
     private CandidateCaptureSession.Stats startCooldown() {
         battleRow(3, 2221, 34);
@@ -158,6 +299,43 @@ class CandidateCaptureSessionTest {
     }
 
     @Test
+    void firstRefillGlowDoesNotCreateTwoSlotsOrDelayTheNextSpend() {
+        for (var side : CandidateCaptureSession.PlayerSide.values()) {
+            int first = side == CandidateCaptureSession.PlayerSide.LEFT ? 2221 : 447;
+            int pitch = first == 2221 ? 34 : -34;
+            for (int interval : new int[]{8, 17, 42}) {
+                var target = new CandidateCaptureSession(WIDTH, HEIGHT, () -> now, side);
+                battleRow(0, first, pitch);
+                target.submit(buffer, STRIDE, 4, now += interval);
+                assertEquals(0, target.submit(buffer, STRIDE, 4, now += interval).confirmedSlots());
+
+                // Sampled during a refill. The brightest area is between the two
+                // apparent cores, even when the same animation frame repeats.
+                patch(first + 2 * pitch, 138, 0x3e8fccff);
+                patch(first + 5 * pitch / 2, 138, 0xb3f4feff);
+                patch(first + 3 * pitch, 138, 0xb2d7e6ff);
+                for (int i = 0; i < 5; i++) {
+                    var glow = target.submit(buffer, STRIDE, 4, now += interval);
+                    assertNotEquals(2, glow.confirmedSlots());
+                }
+                battleRow(1, first, pitch);
+                target.submit(buffer, STRIDE, 4, now += interval);
+                var refill = target.submit(buffer, STRIDE, 4, now += interval);
+                assertEquals(1, refill.confirmedSlots());
+                assertEquals(0, refill.singleDrops());
+                assertEquals(0, refill.deadlineMs());
+
+                battleRow(0, first, pitch);
+                assertEquals(0, target.submit(buffer, STRIDE, 4, now += interval).starts());
+                long spentAt = now;
+                var hit = target.submit(buffer, STRIDE, 4, now += interval);
+                assertEquals(1, hit.starts());
+                assertEquals(spentAt + 15_000, hit.deadlineMs());
+            }
+        }
+    }
+
+    @Test
     void battleRowStartsEmptyAndIgnoresBrightPortraitAboveIt() {
         var leftHud = new CandidateCaptureSession(WIDTH, HEIGHT, () -> now,
                 CandidateCaptureSession.PlayerSide.RIGHT);
@@ -250,6 +428,32 @@ class CandidateCaptureSessionTest {
     }
 
     @Test
+    void retainedChakraOnDefeatedPortraitMustNotResumeTheBattle() {
+        java.util.Arrays.fill(buffer.array(), (byte) 0x75);
+        var screens = new MatchScreens();
+        battleRow(3, 447, -34);
+        cross(254, 0xda5e2bff);
+        for (int n = 0; n < 4; n++) {
+            assertEquals(MatchScreens.Signal.NONE, screens.observe(buffer, WIDTH, HEIGHT, STRIDE, 4,
+                    now += 200, true, false, CandidateCaptureSession.PlayerSide.RIGHT));
+        }
+    }
+
+    @Test
+    void phoneReplayKeepsLeftDiamondsAlignedWhenOnlyOneRemains() {
+        var target = new CandidateCaptureSession(WIDTH, HEIGHT, () -> now,
+                CandidateCaptureSession.PlayerSide.RIGHT);
+        // The replay HUD sits above and outside the interactive combat HUD.
+        for (int i = 0; i < 8; i++) {
+            diamonds(i < 6 ? 2 : 1, 420, 103, -34, 0x9feef2ff, 0x12385eff);
+            for (int x : new int[]{403,369,335}) patch(x,103,0x175a71ff);
+            var sample = target.submit(buffer, STRIDE, 4, now += 42);
+            if (i >= 4) assertEquals(i == 7 ? 1 : 2, sample.confirmedSlots());
+            assertEquals(i == 7 ? 1 : 0, sample.starts());
+        }
+    }
+
+    @Test
     void shiftedLeftHudFillsInReverseAndIgnoresRightHandDrops() {
         var rightTeam = new CandidateCaptureSession(WIDTH, HEIGHT, () -> now,
                 CandidateCaptureSession.PlayerSide.RIGHT);
@@ -295,15 +499,17 @@ class CandidateCaptureSessionTest {
         submit();
         diamonds(1);
         submit();
+        long firstDrop = now;
         var start = submit();
         long deadline = start.deadlineMs();
-        assertEquals(15_000, start.remainingMs(now));
-        assertEquals(1_000, start.remainingMs(now + 14_000));
+        assertEquals(firstDrop + 15_000, deadline);
+        assertEquals(14_967, start.remainingMs(now));
+        assertEquals(1_000, start.remainingMs(firstDrop + 14_000));
         var reminder = new CooldownReminder();
         assertFalse(reminder.due(0, now));
-        assertFalse(reminder.due(deadline, now + 13_999));
-        assertTrue(reminder.due(deadline, now + 14_000));
-        assertFalse(reminder.due(deadline, now + 14_001));
+        assertFalse(reminder.due(deadline, firstDrop + 13_999));
+        assertTrue(reminder.due(deadline, firstDrop + 14_000));
+        assertFalse(reminder.due(deadline, firstDrop + 14_001));
         assertFalse(new CooldownReminder().due(deadline, now + 15_000));
         assertTrue(reminder.due(deadline + 15_000, now + 29_101));
         assertEquals(0, start.remainingMs(now + 16_000));
@@ -318,7 +524,7 @@ class CandidateCaptureSessionTest {
         assertEquals(0, submit().starts());
         var hit = submit();
         assertEquals(CooldownTimer.Decision.STARTED, hit.outcome().substitutionDecision());
-        assertEquals(15_000, hit.outcome().snapshot().remainingMs());
+        assertEquals(14_967, hit.outcome().snapshot().remainingMs());
         assertEquals(1, hit.starts());
         assertEquals(1, hit.singleDrops());
         assertEquals(2, hit.lastDropTo());
@@ -369,7 +575,7 @@ class CandidateCaptureSessionTest {
             if (lit < 4) {
                 assertEquals(1, stats.starts());
                 assertEquals(3 - lit, stats.cooldownSkips());
-                assertEquals(15_000 - (3 - lit) * 66, stats.outcome().snapshot().remainingMs());
+                assertEquals(14_967 - (3 - lit) * 66, stats.outcome().snapshot().remainingMs());
             }
         }
         now += 16_000;
@@ -493,8 +699,67 @@ class CandidateCaptureSessionTest {
         assertEquals(1, bytes.position());
     }
 
+    @Test void fluctuatingFrameRatesAnchorAtFirstDropAndIgnoreFlicker() {
+        for (int interval : new int[]{8, 9, 16, 17, 33, 42}) {
+            var target = new CandidateCaptureSession(WIDTH, HEIGHT, () -> now);
+            diamonds(3);
+            target.submit(buffer, STRIDE, 4, now += 8);
+            target.submit(buffer, STRIDE, 4, now += 9);
+            diamonds(2);
+            assertEquals(0, target.submit(buffer, STRIDE, 4, now += 8).starts());
+            diamonds(3);
+            assertEquals(0, target.submit(buffer, STRIDE, 4, now += 9).starts());
+            diamonds(2);
+            assertEquals(0, target.submit(buffer, STRIDE, 4, now += 8).starts());
+            long first = now;
+            long confirmation = first + interval;
+            now = confirmation + 23; // queued worker
+            var hit = target.submit(buffer, STRIDE, 4, confirmation);
+            assertEquals(1, hit.starts());
+            assertEquals(first + 15_000, hit.deadlineMs());
+            assertEquals(15_000 - interval - 23, hit.remainingMs(now));
+            assertEquals(confirmation, hit.lastConfirmedMs());
+        }
+    }
+
+    @Test void firstDropTimeControlsCooldownBoundaryEvenWhenConfirmationArrivesLater() {
+        for (int delta : new int[]{-1, 0, 1}) {
+            var target = new CandidateCaptureSession(WIDTH, HEIGHT, () -> now);
+            for (int count : new int[]{4, 4, 3, 3}) feed(target, count, null);
+            long end = now - 33 + 15_000;
+            now = end + delta - 24;
+            battleRow(3, 2221, 34);
+            target.submit(buffer, STRIDE, 4, now += 8);
+            target.submit(buffer, STRIDE, 4, now += 8);
+            battleRow(2, 2221, 34);
+            target.submit(buffer, STRIDE, 4, now += 8);
+            var next = target.submit(buffer, STRIDE, 4, now += 9);
+            assertEquals(delta < 0 ? 1 : 2, next.starts());
+            assertEquals(delta < 0 ? end : end + delta + 15_000, next.deadlineMs());
+        }
+    }
+
+    @Test void interruptedPairCannotBorrowOldTimeOrStartFromStaleEvidence() {
+        diamonds(3);
+        submit();
+        submit();
+        diamonds(2);
+        submit();
+        java.util.Arrays.fill(buffer.array(), (byte) 0);
+        submit();
+        diamonds(2);
+        assertEquals(0, submit().starts());
+        long first = now;
+        assertEquals(first + 15_000, submit().deadlineMs());
+        diamonds(1);
+        submit();
+        now += 251;
+        assertEquals(1, submit().singleDrops());
+        assertEquals(1, submit().singleDrops());
+    }
+
     private CandidateCaptureSession.Stats submit() {
-        now += CandidateCaptureSession.SAMPLE_MS;
+        now += 33;
         return session.submit(buffer, STRIDE, 4, now);
     }
 

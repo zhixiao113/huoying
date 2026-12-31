@@ -7,6 +7,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class CooldownReminderTest {
     private static final long END = 30_000;
 
+    @Test void wakesAtNextVisibleTenthIncludingZeroAfterLateTicks() {
+        var reminder = new CooldownReminder();
+        assertEquals(67, reminder.nextCheckDelayMs(14_967));
+        assertEquals(9, reminder.nextCheckDelayMs(109));
+        assertEquals(100, reminder.nextCheckDelayMs(100));
+        assertEquals(3, reminder.nextCheckDelayMs(3));
+        assertEquals(100, reminder.nextCheckDelayMs(0));
+    }
+
     @Test void eachRemainingSecondFiresOncePerCooldown() {
         for (int seconds = 0; seconds <= 15; seconds++) {
             var reminder = new CooldownReminder(seconds);

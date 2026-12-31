@@ -20,6 +20,7 @@ public final class VersusNameMatcher {
     private final float advance;
     private final boolean[] band = new boolean[HUD_WIDTH * BAND];
     private final int[] columns = new int[HUD_WIDTH];
+    private final BattleClock partialBarClock = new BattleClock();
 
     /** Reference font is rendered at 40 px on a 1200 px high canvas. */
     public static final class Glyph {
@@ -46,8 +47,18 @@ public final class VersusNameMatcher {
 
     public Result read(ByteBuffer rgba, int width, int height, int rowStride, int pixelStride,
                        boolean allowBattle) {
+        return read(rgba, width, height, rowStride, pixelStride, allowBattle, -1);
+    }
+
+    public Result read(ByteBuffer rgba, int width, int height, int rowStride, int pixelStride,
+                       boolean allowBattle, long now) {
+        return read(rgba,width,height,rowStride,pixelStride,allowBattle,now,false);
+    }
+
+    public Result read(ByteBuffer rgba, int width, int height, int rowStride, int pixelStride,
+                       boolean allowBattle, long now, boolean settledCards) {
         lastScan = Scan.OUTSIDE;
-        if (width <= height || height < 360 || glyphs.isEmpty()) return Result.OUTSIDE;
+        if (width <= height || height < 360) return Result.OUTSIDE;
         RgbaFrameCopier.validateLayout(rgba, width, height, rowStride, pixelStride);
         // Projection scaling may add black bars on either axis. Measure the visible rectangle
         // before mapping any HUD coordinates. Sparse samples ignore isolated navigation icons.
@@ -73,8 +84,15 @@ public final class VersusNameMatcher {
             int v = rgba.position() + (970 + i * 15) * height / 1200 * rowStride + width / 2 * pixelStride;
             if ((rgba.get(v) & 255) > 180 && (rgba.get(v) & 255) - (rgba.get(v + 2) & 255) > 45) gold++;
         }
-        if (blue < 6 || red < 6 || gold < 3) {
-            if (!allowBattle || !healthBars(rgba, width, height, rowStride, pixelStride)) return Result.OUTSIDE;
+        if (!settledCards && (blue < 6 || red < 6 || gold < 3)) {
+            if (!allowBattle || glyphs.isEmpty()) return Result.OUTSIDE;
+            int bars = visibleBars(rgba, width, height, rowStride, pixelStride);
+            // Near a KO the losing side can have too little orange left to sample.
+            // A confirmed live clock can replace one bar, never the nickname match.
+            if (bars == 0 || bars == 1 && (now < 0 || partialBarClock.read(
+                    new BattleViewport(rgba, rowStride, pixelStride, 0, 0, width, height), now) <= 0)) {
+                return Result.OUTSIDE;
+            }
             lastScan = Scan.HEALTH_BARS;
             double left = battleScore(rgba, width, height, rowStride, pixelStride, 300);
             double right = battleScore(rgba, width, height, rowStride, pixelStride, 1470);
@@ -82,6 +100,7 @@ public final class VersusNameMatcher {
             return left > right ? Result.BATTLE_LEFT : Result.BATTLE_RIGHT;
         }
         lastScan = Scan.VS;
+        if (glyphs.isEmpty()) return Result.UNKNOWN;
         // Some renderers stretch the whole layout, others keep square characters at a fixed
         // height and pin the name panels to the edges. Try both without preferring a side.
         int panel = Math.round(WIDTH * width / 2670f);
@@ -96,7 +115,7 @@ public final class VersusNameMatcher {
         return left > right ? Result.LEFT : Result.RIGHT;
     }
 
-    private static int inset(ByteBuffer plane, int length, int depth, int along, int across, boolean reverse) {
+    static int inset(ByteBuffer plane, int length, int depth, int along, int across, boolean reverse) {
         for (int i = 0; i <= depth / 4; i += 2) {
             int base = plane.position() + (reverse ? depth - 1 - i : i) * across;
             int visible = 0;
@@ -109,9 +128,13 @@ public final class VersusNameMatcher {
         return -1;
     }
 
-    // Require the orange health strip on both sides before inspecting a battle frame.
     static boolean healthBars(ByteBuffer plane, int w, int h, int row, int pixel) {
+        return visibleBars(plane, w, h, row, pixel) == 2;
+    }
+
+    private static int visibleBars(ByteBuffer plane, int w, int h, int row, int pixel) {
         int base = plane.position() + 101 * h / 1200 * row;
+        int bars = 0;
         for (int side = 0; side < 2; side++) {
             int hits = 0;
             for (int i = 0; i < 10; i++) {
@@ -120,9 +143,9 @@ public final class VersusNameMatcher {
                 int r = plane.get(p) & 255, g = plane.get(p+1) & 255, b = plane.get(p+2) & 255;
                 if (r > 175 && r - g > 80 && g - b > 20) hits++;
             }
-            if (hits < 3) return false;
+            if (hits >= 3) bars++;
         }
-        return true;
+        return bars;
     }
 
     private void sample(ByteBuffer plane, int h, int row, int pixel, int start, int panel, int top,
@@ -202,8 +225,17 @@ public final class VersusNameMatcher {
     }
 
     private double score(ByteBuffer plane, int w, int h, int row, int pixel, boolean left, int panel) {
+        // The animated panels settle at slightly different heights. A clipped row can
+        // lose a whole stroke. Retry lower crops without lowering the match threshold.
+        double best = scoreAt(plane,w,h,row,pixel,left,panel,1088);
+        if (best < 0.60) best = Math.max(best, scoreAt(plane,w,h,row,pixel,left,panel,1100));
+        if (best < 0.60) best = Math.max(best, scoreAt(plane,w,h,row,pixel,left,panel,1110));
+        return best;
+    }
+
+    private double scoreAt(ByteBuffer plane, int w, int h, int row, int pixel, boolean left, int panel, int top) {
         // Read from the avatar towards the outer edge. Never include the yellow level badge.
-        sample(plane, h, row, pixel, left ? 0 : w - panel, panel, 1088, WIDTH, BAND, 155);
+        sample(plane, h, row, pixel, left ? 0 : w - panel, panel, top, WIDTH, BAND, 155);
         int first = WIDTH, last = -1;
         for (int i = 0; i < WIDTH; i++) {
             int x = left ? WIDTH - 1 - i : i;
@@ -213,6 +245,31 @@ public final class VersusNameMatcher {
             } else if (last >= 0 && (left ? first - x : x - last) > 15) break;
         }
         return compare(first, last, WIDTH, BAND, advance);
+    }
+
+    /** Compare one already segmented field with locally rendered reference glyphs. */
+    public double cardScore(LineupStrip.Sheet sheet, int field) {
+        double score = cardScore(sheet, field, 155);
+        return score >= 0.65 ? score : Math.max(score, cardScore(sheet, field, 110));
+    }
+
+    private double cardScore(LineupStrip.Sheet sheet, int field, int threshold) {
+        int width = LineupStrip.Sheet.WIDTH, height = BAND;
+        int start = (field*LineupStrip.Sheet.ROW + (LineupStrip.Sheet.ROW-height)/2)*width;
+        int first = width, last = -1;
+        for (int x = 0; x < width; x++) {
+            columns[x] = 0;
+            for (int y = 0; y < height; y++) {
+                int k = y*width+x;
+                band[k] = (sheet.pixels()[start+k]&255) < threshold;
+                if (band[k]) columns[x]++;
+            }
+            if (columns[x] >= 3) {
+                first = Math.min(first, x);
+                last = x;
+            }
+        }
+        return compare(first,last,width,height,advance*(field%2 == 0 ? 1 : 0.75));
     }
 
     private double compare(int first, int last, int width, int height, double expected) {

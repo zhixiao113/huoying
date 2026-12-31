@@ -25,7 +25,6 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.view.View;
 
-import dev.huoying.capture.CandidateCaptureSession;
 import dev.huoying.capture.CandidateCaptureSession.PlayerSide;
 import dev.huoying.capture.CooldownReminder;
 
@@ -34,6 +33,20 @@ import java.util.Locale;
 /** Shared capture actions for the Arena home and developer diagnostics. */
 public final class MainActivity extends Activity {
     private static final int REQUEST_CAPTURE = 1001;
+    // Activity lifecycle and the service's refreshTimer both run on the main thread.
+    private static int visibleActivities;
+
+    static boolean isVisible() { return visibleActivities > 0; }
+
+    @Override protected void onStart() {
+        super.onStart();
+        visibleActivities++;
+    }
+
+    @Override protected void onStop() {
+        visibleActivities--;
+        super.onStop();
+    }
 
     private InkHome home;
     private TextView status;
@@ -44,6 +57,9 @@ public final class MainActivity extends Activity {
     private Button releaseButton;
     private Button overlayButton;
     private Switch showOverlay;
+    private Switch popup;
+    private Button testAlert;
+    private final PopupAlert preview = new PopupAlert();
     private Button reminderButton;
     private int reminderSeconds;
     private static final String PREF_OVERLAY = "showOverlay";
@@ -77,17 +93,19 @@ public final class MainActivity extends Activity {
             long starts = intent.getLongExtra(CaptureService.EXTRA_SUBSTITUTION_STARTS, 0);
             long remaining = intent.getLongExtra(CaptureService.EXTRA_COOLDOWN_REMAINING_MS, 0);
             String timer = !running ? "已停止" : intent.getBooleanExtra(CaptureService.EXTRA_DEFEATED, false)
-                    ? "准备中" : remaining > 0
+                    ? "等待敌方换人" : remaining > 0
                     ? String.format(Locale.ROOT, "%.1f 秒", Math.ceil(remaining / 100.0) / 10.0)
                     : starts > 0 ? "已结束" : "等待触发";
             String state = message != null ? message : running ? "采集中" : "已停止";
             String side = intent.getStringExtra(CaptureService.EXTRA_PLAYER_SIDE);
             boolean picked = side != null && !side.isEmpty();
+            boolean paused = intent.getBooleanExtra(CaptureService.EXTRA_PAUSED, false);
+            if (running && paused) timer = "等待下一场";
             if (running && !picked) timer = "等待对战";
             if (picked) state += PlayerSide.LEFT.name().equals(side) ? " · 我左，敌右" : " · 我右，敌左";
             String matchStatus = intent.getStringExtra(CaptureService.EXTRA_MATCH_STATUS);
             status.setText(String.format(Locale.ROOT,
-                    "%s  ·  %.1f 秒\n选边  %s\n采集尺寸 %d×%d\n"
+                    "%s  ·  %.1f 秒\n选边  %s\n采集尺寸 %d×%d    局间清理 %d 次\n"
                     + "%s触发 %d 次    替身倒计时 %s\n"
                     + "查克拉有效 %d 帧    最近 %s\n"
                     + "单格下降 %d 次    最长连续 %d 帧\n%s\n"
@@ -95,17 +113,27 @@ public final class MainActivity extends Activity {
                     + "采集 %d 帧 (%.1f fps)\n分析 %d 帧 (%.1f fps)\n%s",
                     state, intent.getLongExtra(CaptureService.EXTRA_ELAPSED_MS, 0) / 1000.0,
                     matchStatus == null ? "" : matchStatus, frameWidth, frameHeight,
-                    !picked && hud > 0 ? "上一局" : "本阵营", starts, timer, hud,
+                    intent.getLongExtra(CaptureService.EXTRA_CLEANUPS, 0),
+                    (!picked || paused) && hud > 0 ? "上一场" : "本场", starts, timer, hud,
                     slots < 0 ? "未读到" : slots + "/4 格",
                     drops, longest, location, lastDrop, skips, rejected, frames, intent.getDoubleExtra(CaptureService.EXTRA_FPS, 0),
                     analyzed, intent.getDoubleExtra(CaptureService.EXTRA_BRIDGE_FPS, 0),
-                    !picked ? (running ? "正在匹配加载页或对战血条上方的昵称。" : "") : diagnosis(longest, rejected, starts)));
+                    !picked ? (running ? "正在匹配加载页或对战血条上方的昵称。" : "")
+                            : paused ? "保留本局阵营，下场自动恢复。" : diagnosis(longest, rejected, starts)));
+            String performance = intent.getStringExtra(CaptureService.EXTRA_PERFORMANCE);
+            if (performance != null) status.append("\n" + performance);
+            String battle = intent.getStringExtra(CaptureService.EXTRA_BATTLE);
+            if (battle != null) status.append("\n" + battle);
+            String lineup = intent.getStringExtra(CaptureService.EXTRA_LINEUP);
+            if (lineup != null) status.append("\n阵容  " + lineup);
             if (home != null) {
                 home.render(running, side, slots, remaining);
                 if (message != null) home.message(message);
             }
             playerName.setEnabled(!running);
             showOverlay.setEnabled(!running);
+            popup.setEnabled(!running);
+            testAlert.setEnabled(!running);
             if (reminderButton != null) reminderButton.setEnabled(!running);
             startButton.setEnabled(!running);
             stopButton.setEnabled(running);
@@ -143,7 +171,8 @@ public final class MainActivity extends Activity {
     private void updateOverlaySetting() {
         if (home != null) home.describeOverlay(showOverlay.isChecked());
         else showOverlay.setText(showOverlay.isChecked() ? R.string.overlay_on : R.string.overlay_off);
-        overlayButton.setVisibility(showOverlay.isChecked() ? View.VISIBLE : View.GONE);
+        testAlert.setText(popup.isChecked() ? R.string.popup_test : R.string.try_vibration);
+        overlayButton.setVisibility(showOverlay.isChecked() || popup.isChecked() ? View.VISIBLE : View.GONE);
         overlayButton.setText(Settings.canDrawOverlays(this) ? R.string.overlay_allowed : R.string.overlay_missing);
     }
 
@@ -252,12 +281,29 @@ public final class MainActivity extends Activity {
         updateStatus = findViewById(R.id.update_status);
         releaseButton = findViewById(R.id.release);
         home = new InkHome(this, reminderSeconds, this::saveInlineReminder);
-        findViewById(R.id.vibrate).setOnClickListener(v -> home.message(getString(VibrationAlert.pulse(this)
-                ? R.string.vibration_sent : R.string.vibration_failed)));
+        popup = findViewById(R.id.popup);
+        testAlert = findViewById(R.id.vibrate);
         findViewById(R.id.sound).setOnClickListener(v -> openSettings(Settings.ACTION_SOUND_SETTINGS, false));
     }
 
     private void bindControls() {
+        popup.setChecked(getPreferences(MODE_PRIVATE).getBoolean(CaptureService.EXTRA_POPUP, false));
+        popup.setOnCheckedChangeListener((button, checked) -> {
+            preview.cancel();
+            getPreferences(MODE_PRIVATE).edit().putBoolean(CaptureService.EXTRA_POPUP, checked).apply();
+            updateOverlaySetting();
+        });
+        testAlert.setOnClickListener(v -> {
+            if (popup.isChecked()) {
+                if (home != null && !saveInlineReminder()) return;
+                if (!preview.show(this, 0, reminderSeconds * 1000L)) {
+                    reportStatus(getString(R.string.popup_denied));
+                    openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true);
+                }
+            } else {
+                reportStatus(getString(VibrationAlert.pulse(this) ? R.string.vibration_sent : R.string.vibration_failed));
+            }
+        });
         playerName.setText(getPreferences(MODE_PRIVATE).getString("playerName", ""));
         showOverlay.setChecked(getPreferences(MODE_PRIVATE).getBoolean(PREF_OVERLAY, true));
         showOverlay.setOnCheckedChangeListener((button, checked) -> {
@@ -288,7 +334,7 @@ public final class MainActivity extends Activity {
         root.setGravity(Gravity.TOP);
 
         var title = new TextView(this);
-        title.setText(getString(R.string.diagnostic_title, CandidateCaptureSession.SAMPLE_MS));
+        title.setText(R.string.diagnostic_title);
         title.setTextSize(19);
         title.setTextColor(0xff8af2de);
         title.setPadding(0, 0, 0, margin / 2);
@@ -323,6 +369,10 @@ public final class MainActivity extends Activity {
         showOverlay.setTextSize(15);
         showOverlay.setMinHeight(Math.round(48 * density));
         root.addView(showOverlay, new LinearLayout.LayoutParams(-1, -2));
+        popup = new Switch(this);
+        popup.setText(R.string.popup_mode);
+        popup.setMinHeight(Math.round(48 * density));
+        root.addView(popup, new LinearLayout.LayoutParams(-1, -2));
         reminderButton = new Button(this);
         reminderButton.setText(getString(R.string.reminder_button, reminderSeconds));
         reminderButton.setOnClickListener(v -> showReminderDialog());
@@ -359,11 +409,8 @@ public final class MainActivity extends Activity {
         var vibrationHint = new TextView(this);
         vibrationHint.setText(R.string.vibration_hint);
         vibrationHint.setTextSize(13);
-        var test = new Button(this);
-        test.setText(R.string.try_vibration);
-        test.setOnClickListener(v -> vibrationHint.setText(VibrationAlert.pulse(this)
-                ? R.string.vibration_sent : R.string.vibration_failed));
-        tools.addView(test, new LinearLayout.LayoutParams(0, -2, 1));
+        testAlert = new Button(this);
+        tools.addView(testAlert, new LinearLayout.LayoutParams(0, -2, 1));
         var sound = new Button(this);
         sound.setText(R.string.sound_settings);
         sound.setOnClickListener(v -> openSettings(Settings.ACTION_SOUND_SETTINGS, false));
@@ -483,12 +530,13 @@ public final class MainActivity extends Activity {
             return;
         }
         playerName.clearFocus();
-        if (showOverlay.isChecked() && !Settings.canDrawOverlays(this)) {
+        if ((showOverlay.isChecked() || popup.isChecked()) && !Settings.canDrawOverlays(this)) {
             new AlertDialog.Builder(this)
                     .setTitle("开启悬浮窗需要授权")
-                    .setMessage("允许显示在其他应用上层，或关闭悬浮窗，仅靠震动提醒。两种模式都会自动选边。")
+                    .setMessage("常驻倒计时和弹窗都需要悬浮窗权限。也可以关闭两项，仅用震动提醒。")
                     .setPositiveButton("去授权", (d, w) -> openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true))
                     .setNegativeButton("仅震动", (d, w) -> {
+                        popup.setChecked(false);
                         showOverlay.setChecked(false);
                         requestCapture();
                     })
@@ -531,6 +579,8 @@ public final class MainActivity extends Activity {
                 .putExtra(CaptureService.EXTRA_HEIGHT, frameHeight)
                 .putExtra(CaptureService.EXTRA_DENSITY, metrics.densityDpi);
         if (!requireNickname()) return;
+        preview.cancel();
+        service.putExtra(CaptureService.EXTRA_POPUP, popup.isChecked());
         service.putExtra(CaptureService.EXTRA_SHOW_OVERLAY, showOverlay.isChecked());
         service.putExtra(CaptureService.EXTRA_REMINDER_SECONDS, reminderSeconds);
         service.putExtra(CaptureService.EXTRA_PLAYER_NAME, nickname());
@@ -538,6 +588,8 @@ public final class MainActivity extends Activity {
         if (home != null) home.render(true, null, -1, 0);
         playerName.setEnabled(false);
         showOverlay.setEnabled(false);
+        popup.setEnabled(false);
+        testAlert.setEnabled(false);
         if (reminderButton != null) reminderButton.setEnabled(false);
         startButton.setEnabled(false);
         stopButton.setEnabled(true);
@@ -547,6 +599,8 @@ public final class MainActivity extends Activity {
     private void stopCapture(String message) {
         playerName.setEnabled(true);
         showOverlay.setEnabled(true);
+        popup.setEnabled(true);
+        testAlert.setEnabled(true);
         if (reminderButton != null) reminderButton.setEnabled(true);
         startForegroundService(new Intent(this, CaptureService.class)
                 .setAction(CaptureService.ACTION_STOP));
@@ -565,6 +619,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         if (isFinishing() && stopButton.isEnabled()) stopCapture(null);
         if (updateChecker != null) updateChecker.close();
+        preview.cancel();
         unregisterReceiver(statsReceiver);
         super.onDestroy();
     }

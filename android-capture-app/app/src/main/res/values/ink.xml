@@ -85,7 +85,7 @@
     <string name="ink_auto">用于自动选边</string>
     <string name="ink_overlay">对战悬浮窗</string>
     <string name="ink_overlay_on">显示敌方倒计时</string>
-    <string name="ink_overlay_off">仅震动提醒</string>
+    <string name="ink_overlay_off">隐藏常驻倒计时</string>
     <string name="ink_once">每轮提醒一次</string>
     <string name="ink_start">开始采集　→</string>
     <string name="ink_stop">停止采集</string>

@@ -30,6 +30,55 @@ class VersusNameMatcherTest {
         rect(1300, 950, 120, 180, 0xfcc835ff);
     }
 
+    @Test void scorePanelNeedsBothTeamsAndTwoCloseSamples() {
+        var screens = new MatchScreens();
+        versus();
+        assertEquals(UNKNOWN, new VersusNameMatcher(List.of()).read(frame, WIDTH, HEIGHT, ROW, 4, false));
+        assertEquals(MatchScreens.Signal.NONE, screens.observe(frame, WIDTH, HEIGHT, ROW, 4, 100, false, false));
+        for (int side : new int[]{0, 1}) {
+            int x = side == 0 ? 150 : WIDTH-750;
+            rect(x, 695, 600, 155, side == 0 ? 0x156367ff : 0x710a13ff);
+            rect(x+50, 735, 430, 18, 0xffffffff);
+            rect(x+80, 797, 150, 12, 0xffca12ff);
+            if (side == 0) assertEquals(MatchScreens.Signal.NONE,
+                    screens.observe(frame, WIDTH, HEIGHT, ROW, 4, 300, false, false));
+        }
+        assertEquals(MatchScreens.Signal.RESULT_PENDING, screens.observe(frame, WIDTH, HEIGHT, ROW, 4, 500, false, false));
+        assertEquals(MatchScreens.Signal.RESULT_PENDING, screens.observe(frame, WIDTH, HEIGHT, ROW, 4, 1500, true, true));
+        assertEquals(MatchScreens.Signal.MATCH_OVER, screens.observe(frame, WIDTH, HEIGHT, ROW, 4, 1700, true, true));
+        screens.reset();
+        assertEquals(MatchScreens.Signal.RESULT_PENDING, screens.observe(frame, WIDTH, HEIGHT, ROW, 4, 1900, false, false));
+    }
+
+    @Test void barsCanResumeAfterOcclusionButNotOnFrozenZero() {
+        var screens = new MatchScreens();
+        rect(350, 93, 350, 15, 0xeb6033ff);
+        rect(1970, 93, 350, 15, 0xeb6033ff);
+        for (int i = 0; i < 5; i++) {
+            assertEquals(MatchScreens.Signal.NONE, screens.observe(frame, WIDTH, HEIGHT, ROW, 4, i*200, true, true));
+        }
+        screens.reset();
+        assertEquals(MatchScreens.Signal.NONE, screens.observe(frame, WIDTH, HEIGHT, ROW, 4, 1000, true, false));
+        assertEquals(MatchScreens.Signal.RESUME, screens.observe(frame, WIDTH, HEIGHT, ROW, 4, 1200, true, false));
+    }
+
+    @Test void onlySelectedChakraRowCanResumeAfterOcclusionWithoutBarsOrClock() {
+        var screens = new MatchScreens();
+        for (int i = 0; i < 4; i++) rect(442-34*i,132,10,12,i == 0 ? 0x1e315bff : 0xb1e6f6ff);
+        for (int i = 0; i < 4; i++) {
+            assertEquals(MatchScreens.Signal.NONE, screens.observe(frame, WIDTH, HEIGHT, ROW, 4,
+                    i*200, true, true, CandidateCaptureSession.PlayerSide.RIGHT));
+        }
+        for (int i = 4; i < 8; i++) {
+            assertEquals(MatchScreens.Signal.NONE, screens.observe(frame, WIDTH, HEIGHT, ROW, 4,
+                    i*200, true, false, CandidateCaptureSession.PlayerSide.LEFT));
+        }
+        assertEquals(MatchScreens.Signal.NONE, screens.observe(frame, WIDTH, HEIGHT, ROW, 4,
+                1600, true, false, CandidateCaptureSession.PlayerSide.RIGHT));
+        assertEquals(MatchScreens.Signal.RESUME, screens.observe(frame, WIDTH, HEIGHT, ROW, 4,
+                1800, true, false, CandidateCaptureSession.PlayerSide.RIGHT));
+    }
+
     private static boolean stroke(int x, int y, boolean flip) {
         if (x < 3 || x >= 37 || y < 3 || y >= 37) return false;
         return flip ? (y < 10 || x >= 17 && x < 23) : (x < 9 || x >= 31 || y >= 17 && y < 23);
@@ -51,6 +100,14 @@ class VersusNameMatcherTest {
                 if (stroke(i % 40, j, reverse ^ (i >= 40))) rect(x+i, y+j, 1, 1, 0xffffffff);
             }
         }
+    }
+
+    @Test void settledCardsAllowLowerNicknameBeforeEmblemAndRejectDuplicate() {
+        name(290, 1115, false);
+        assertEquals(OUTSIDE, matcher.read(frame, WIDTH, HEIGHT, ROW, 4, false, 100, false));
+        assertEquals(LEFT, matcher.read(frame, WIDTH, HEIGHT, ROW, 4, false, 300, true));
+        name(WIDTH-380, 1115, false);
+        assertEquals(UNKNOWN, matcher.read(frame, WIDTH, HEIGHT, ROW, 4, false, 500, true));
     }
 
     private void battleName(int x, boolean square) {
@@ -93,6 +150,14 @@ class VersusNameMatcherTest {
             assertEquals(x == 640 ? Change.LEFT : Change.RIGHT, choice.observe(read(), 200));
             assertEquals(Change.NONE, choice.observe(read(), 400));
             rect(x - 12, 46, 120, 39, 0);
+        }
+    }
+
+    @Test void oneBarAndACorrectNicknameStillNeedALiveClock() {
+        rect(350, 93, 190, 15, 0xeb6033ff);
+        battleName(640, false);
+        for (long now : new long[]{100, 300, 500}) {
+            assertEquals(OUTSIDE, matcher.read(frame, WIDTH, HEIGHT, ROW, 4, true, now));
         }
     }
 

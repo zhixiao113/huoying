@@ -23,8 +23,13 @@ import android.os.SystemClock;
 import dev.huoying.capture.CandidateCaptureSession;
 import dev.huoying.capture.CandidateCaptureSession.PlayerSide;
 import dev.huoying.capture.CooldownReminder;
+import dev.huoying.capture.FramePerformance;
+import dev.huoying.capture.MatchScreens;
+import dev.huoying.capture.LineupStrip;
+import dev.huoying.capture.MatchLineup;
 import dev.huoying.capture.VersusNameMatcher;
 import dev.huoying.capture.VersusSelection;
+import dev.huoying.recognition.NinjaCatalog;
 
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -64,6 +69,16 @@ public final class CaptureService extends Service {
     static final String EXTRA_SHOW_OVERLAY = "showOverlay";
     static final String EXTRA_REMINDER_SECONDS = "reminderSeconds";
     static final String EXTRA_MATCH_STATUS = "matchStatus";
+    static final String EXTRA_POPUP = "popup";
+    static final String EXTRA_BATTLE = "battle";
+    static final String EXTRA_LINEUP = "lineup";
+    static final String EXTRA_PERFORMANCE = "performance";
+    private final MatchLineup lineup = new MatchLineup();
+    static final String EXTRA_CLEANUPS = "battleCleanups";
+    static final String EXTRA_PAUSED = "roundPaused";
+    private final PopupAlert popup = new PopupAlert();
+    private boolean usePopup;
+    private final MatchScreens screens = new MatchScreens();
     private String matchStatus = "";
     private VersusNameMatcher nameMatcher;
     private VersusSelection selection;
@@ -84,9 +99,12 @@ public final class CaptureService extends Service {
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
     private long frameCount;
+    private long battleCleanups;
     private long firstFrameMs = -1;
+    private volatile long lastImageAtMs;
     private long lastStatsAtMs = -1;
-    private long lastBridgedAtMs = Long.MIN_VALUE;
+    private FramePerformance performance;
+    private FramePerformance.Snapshot lastPerformance;
     private volatile long bridgedFrameCount;
     private volatile long firstCompletedBridgeAtMs = Long.MIN_VALUE;
     private volatile long lastCompletedBridgeAtMs = Long.MIN_VALUE;
@@ -123,6 +141,7 @@ public final class CaptureService extends Service {
         if (projection != null) return START_NOT_STICKY;
 
         try {
+            usePopup = intent.getBooleanExtra(EXTRA_POPUP, false);
             reminderSeconds = intent.getIntExtra(EXTRA_REMINDER_SECONDS, CooldownReminder.DEFAULT_SECONDS);
             reminder = new CooldownReminder(reminderSeconds);
             startForeground(
@@ -143,7 +162,7 @@ public final class CaptureService extends Service {
         String name = PlayerName.normalize(intent.getStringExtra(EXTRA_PLAYER_NAME));
         if (name.isEmpty()) throw new IllegalArgumentException(getString(R.string.name_required));
         boolean showOverlay = intent.getBooleanExtra(EXTRA_SHOW_OVERLAY, true);
-        if (showOverlay && !android.provider.Settings.canDrawOverlays(this)) {
+        if ((showOverlay || usePopup) && !android.provider.Settings.canDrawOverlays(this)) {
             throw new IllegalStateException("请先允许悬浮窗");
         }
         nameMatcher = PlayerName.matcher(getAssets(), name);
@@ -173,11 +192,15 @@ public final class CaptureService extends Service {
             }
         }, captureHandler);
 
-        imageReader = ImageReader.newInstance(frameWidth, frameHeight, PixelFormat.RGBA_8888, 2);
+        // One image may still belong to the worker. acquireLatestImage needs two
+        // more free slots to discard queued frames instead of processing a backlog.
+        imageReader = ImageReader.newInstance(frameWidth, frameHeight, PixelFormat.RGBA_8888, 3);
         imageReader.setOnImageAvailableListener(this::onImageAvailable, captureHandler);
         playerSide = null;
         matchStatus = nameMatcher == null ? "昵称含无法比对的字符，请手选" : "尚未检测到加载页或双方血条";
         selection = new VersusSelection();
+        lineup.clear();
+        screens.reset();
         nextNameCheck = 0;
         if (showOverlay) {
             overlay = new BattleOverlay(this, side -> {
@@ -186,10 +209,15 @@ public final class CaptureService extends Service {
                 chooseSide(side);
             }, nameMatcher != null, reminderSeconds);
         }
+        // A manual-only session still needs to recognize a new VS page.
+        if (nameMatcher == null) nameMatcher = new VersusNameMatcher(java.util.List.of());
         frameCount = 0;
+        battleCleanups = 0;
         firstFrameMs = -1;
+        lastImageAtMs = SystemClock.elapsedRealtime();
         lastStatsAtMs = -1;
-        lastBridgedAtMs = Long.MIN_VALUE;
+        performance = null;
+        lastPerformance = null;
         bridgedFrameCount = 0;
         firstCompletedBridgeAtMs = Long.MIN_VALUE;
         lastCompletedBridgeAtMs = Long.MIN_VALUE;
@@ -204,20 +232,33 @@ public final class CaptureService extends Service {
     }
 
     private synchronized void chooseSide(PlayerSide selected) {
-        if (projection == null || playerSide == selected) return;
+        if (projection == null || playerSide == selected && frameBridge != null) return;
         resetSide(selected);
     }
 
     private synchronized void resetSide(PlayerSide selected) {
+        setRound(selected, selected != null);
+    }
+
+    // A paused match retains its side, but owns no frame bridge or pending reminder.
+    private synchronized void setRound(PlayerSide selected, boolean active) {
         synchronized (bridgeLock) {
             // The old worker checks bridge identity before publishing a result.
+            popup.cancel();
+            if (frameBridge != null) frameBridge.close();
             playerSide = selected;
-            if (selected != null) previousBattle = null;
-            frameBridge = selected == null ? null : new AndroidFrameBridge(frameWidth, frameHeight, selected);
-            lastBridgedAtMs = Long.MIN_VALUE;
-            bridgedFrameCount = 0;
-            firstCompletedBridgeAtMs = Long.MIN_VALUE;
-            lastCompletedBridgeAtMs = Long.MIN_VALUE;
+            lineup.select(selected);
+            screens.reset();
+            if (active) previousBattle = null;
+            frameBridge = active ? new AndroidFrameBridge(frameWidth, frameHeight, selected) : null;
+            if (performance != null) lastPerformance = performance.snapshot(SystemClock.elapsedRealtime());
+            performance = active ? new FramePerformance(SystemClock.elapsedRealtime()) : null;
+            if (active || previousBattle == null) {
+                lastPerformance = null;
+                bridgedFrameCount = 0;
+                firstCompletedBridgeAtMs = Long.MIN_VALUE;
+                lastCompletedBridgeAtMs = Long.MIN_VALUE;
+            }
             stats = null;
             reminder = new CooldownReminder(reminderSeconds);
         }
@@ -229,10 +270,38 @@ public final class CaptureService extends Service {
         if (nameMatcher == null || now < nextNameCheck) return;
         nextNameCheck = now + 200;
         Image.Plane plane = image.getPlanes()[0];
-        var observation = nameMatcher.read(plane.getBuffer(), image.getWidth(), image.getHeight(),
-                plane.getRowStride(), plane.getPixelStride(), playerSide == null);
-        var scan = nameMatcher.lastScan();
         VersusSelection session = selection;
+        if (playerSide != null) {
+            var signal = screens.observe(plane.getBuffer(), frameWidth, frameHeight,
+                    plane.getRowStride(), plane.getPixelStride(), now, frameBridge == null,
+                    previousBattle != null && previousBattle.timedOut(), playerSide);
+            if (signal == MatchScreens.Signal.RESULT_PENDING) return;
+            if (signal == MatchScreens.Signal.MATCH_OVER) {
+                handler.post(() -> {
+                    if (selection == session) finishRound(true, now);
+                });
+                return;
+            }
+            if (signal == MatchScreens.Signal.RESUME) {
+                handler.post(() -> resumeRound(session));
+                return;
+            }
+        }
+        var strip = LineupStrip.locate(plane.getBuffer(), frameWidth, frameHeight,
+                plane.getRowStride(), plane.getPixelStride());
+        var observation = nameMatcher.read(plane.getBuffer(), image.getWidth(), image.getHeight(),
+                plane.getRowStride(), plane.getPixelStride(), playerSide == null, now, strip != null);
+        var scan = nameMatcher.lastScan();
+        if (scan == VersusNameMatcher.Scan.VS) {
+            if (lineup.loading(now)) lineup.select(playerSide);
+            if (strip != null) {
+                long token = lineup.request();
+                if (token >= 0) {
+                    var sheet = strip.copy();
+                    bridgeHandler.post(() -> LineupOcr.read(getAssets(), sheet, result -> lineup.complete(token, result)));
+                }
+            }
+        }
         handler.post(() -> {
             if (selection != session) return;
             var change = session.observe(observation, now);
@@ -263,17 +332,37 @@ public final class CaptureService extends Service {
         });
     }
 
-    private synchronized void leaveBattle(long now) {
+    private synchronized void resumeRound(VersusSelection session) {
+        if (selection != session || playerSide == null || frameBridge != null) return;
+        matchStatus = "沿用本局阵营";
+        resetSide(playerSide);
+    }
+
+    private synchronized void finishRound(boolean matchOver, long now) {
+        if (playerSide == null) return;
+        boolean release = frameBridge != null;
         synchronized (bridgeLock) {
-            if (stats == null || !stats.leftBattle(now)) return;
-            previousBattle = stats;
-            // Discard queued decisions from the previous fight. Training can
-            // restart without showing a VS page, so allow battle matching again.
+            if (!matchOver && (stats == null || !stats.leftBattle(now))) return;
+            if (stats != null) previousBattle = stats;
+            // Invalidate queued decisions while retaining the side across small rounds.
             selection = new VersusSelection();
-            matchStatus = "已退出战斗，等待下一局";
-            resetSide(null);
+            if (matchOver) lineup.clear();
+            matchStatus = matchOver ? "已确认整局结算，等待选边" : "已保留阵营，等待战斗恢复";
+            if (release) battleCleanups++;
+            setRound(matchOver ? null : playerSide, false);
         }
-        if (overlay != null) overlay.displaySide(null);
+        if (release) {
+            // Queue behind the final image.close(). Keep the projection for the next round.
+            ImageReader reader = imageReader;
+            bridgeHandler.post(() -> discardIdleBuffers(reader));
+        }
+        if (overlay != null) overlay.displaySide(playerSide);
+    }
+
+    private synchronized void discardIdleBuffers(ImageReader reader) {
+        if (reader != null && reader == imageReader && frameBridge == null) {
+            reader.discardFreeBuffers();
+        }
     }
 
     private void refreshTimer() {
@@ -281,24 +370,41 @@ public final class CaptureService extends Service {
         long now = SystemClock.elapsedRealtime();
         var sample = stats;
         if (sample != null && sample.leftBattle(now)) {
-            leaveBattle(now);
+            finishRound(false, now);
             sample = stats;
         }
         long remaining = sample == null ? 0 : sample.remainingMs(now);
-        if (sample != null && reminder.due(sample.reminderDeadline(), now)) {
-            VibrationAlert.pulse(this);
+        long deadline = sample == null ? 0 : sample.reminderDeadline();
+        popup.keepOnly(deadline);
+        if (reminder.due(deadline, now)) {
+            if (usePopup) {
+                if (!popup.show(this, deadline, remaining)) matchStatus = "无法显示提醒，请检查悬浮窗权限";
+            } else VibrationAlert.pulse(this);
         }
         if (overlay != null) {
             int slots = sample == null ? -1 : sample.displaySlots(now);
-            overlay.render(remaining, slots);
+            overlay.render(remaining, slots, waitingStatus(sample, now));
+            if (overlay.expanded()) overlay.displayLineup(lineup.describe(false));
         }
         // The diagnostics page must keep counting down even without new images.
-        if (lastStatsAtMs < 0 || now - lastStatsAtMs >= 250) {
+        if (MainActivity.isVisible() && (lastStatsAtMs < 0 || now - lastStatsAtMs >= 250)) {
             lastStatsAtMs = now;
             sendStats(true, null);
         }
         // Run independently of new game frames, including during a frozen scene.
-        handler.postDelayed(tick, reminder.nextCheckDelayMs(remaining));
+        long delay = reminder.nextCheckDelayMs(remaining);
+        handler.postDelayed(tick, Math.max(1, delay - (SystemClock.elapsedRealtime() - now)));
+    }
+
+    private String waitingStatus(CandidateCaptureSession.Stats sample, long now) {
+        if (now - lastImageAtMs >= 1_200) return "无新画面";
+        if (frameBridge == null) return "等下场";
+        if (lastCompletedBridgeAtMs != Long.MIN_VALUE && now - lastCompletedBridgeAtMs >= 1_200) {
+            return "分析停滞";
+        }
+        if (sample == null) return "定位中";
+        if (sample.defeated()) return "等换人";
+        return "未读到豆";
     }
 
     private synchronized void onImageAvailable(ImageReader reader) {
@@ -308,20 +414,21 @@ public final class CaptureService extends Service {
         try {
             // Image timestamps can have a different epoch from elapsedRealtime.
             // Stamp before queueing so worker delays still count toward the stale-event guard.
-            long capturedAtMs = SystemClock.elapsedRealtime();
+            long acquiredNs = SystemClock.elapsedRealtimeNanos();
+            long capturedAtMs = acquiredNs / 1_000_000;
+            lastImageAtMs = capturedAtMs;
             if (firstFrameMs < 0) firstFrameMs = capturedAtMs;
             frameCount++;
             checkName(image, capturedAtMs);
-            // Keep the ImageReader callback responsive. Skip sampling while the
-            // worker is still reading the previous image's HUD.
-            if (frameBridge != null
-                    && (lastBridgedAtMs == Long.MIN_VALUE || capturedAtMs - lastBridgedAtMs >= CandidateCaptureSession.SAMPLE_MS)
-                    && pendingImageOwner.compareAndSet(null, frameBridge)) {
-                lastBridgedAtMs = capturedAtMs;
+            // Only this synchronized callback claims a worker. Never queue a backlog.
+            var sample = stats;
+            if (frameBridge != null && (sample == null || !sample.timedOut())
+                    && performance.trySubmit(capturedAtMs, pendingImageOwner.get() != null)) {
                 Image bridgedImage = image;
                 AndroidFrameBridge current = frameBridge;
+                pendingImageOwner.set(current);
                 image = null;
-                if (!bridgeHandler.post(() -> bridgeImage(current, bridgedImage, capturedAtMs))) {
+                if (!bridgeHandler.post(() -> bridgeImage(current, bridgedImage, acquiredNs))) {
                     bridgedImage.close();
                     pendingImageOwner.compareAndSet(current, null);
                 }
@@ -331,16 +438,28 @@ public final class CaptureService extends Service {
         }
     }
 
-    private void bridgeImage(AndroidFrameBridge current, Image image, long capturedAtMs) {
+    private void bridgeImage(AndroidFrameBridge current, Image image, long acquiredNs) {
+        long capturedAtMs = acquiredNs / 1_000_000;
         try {
             synchronized (bridgeLock) {
                 if (frameBridge == current) {
                     stats = frameBridge.submit(image, capturedAtMs);
+                    lineup.observe(stats, capturedAtMs);
                     if (firstCompletedBridgeAtMs == Long.MIN_VALUE) {
                         firstCompletedBridgeAtMs = capturedAtMs;
                     }
                     lastCompletedBridgeAtMs = capturedAtMs;
                     bridgedFrameCount++;
+                    long finishedNs = SystemClock.elapsedRealtimeNanos();
+                    boolean started = stats.outcome().substitutionDecision()
+                            == dev.huoying.timer.CooldownTimer.Decision.STARTED;
+                    performance.completed(finishedNs / 1_000_000, finishedNs - acquiredNs,
+                            started ? capturedAtMs - (stats.deadlineMs() - CandidateCaptureSession.COOLDOWN_MS) : -1);
+                    if (started) handler.post(() -> {
+                        if (current != frameBridge || projection == null) return;
+                        handler.removeCallbacks(tick);
+                        refreshTimer();
+                    });
                 }
             }
         } catch (RuntimeException error) {
@@ -369,15 +488,42 @@ public final class CaptureService extends Service {
                 .setPackage(getPackageName())
                 .putExtra(EXTRA_RUNNING, running)
                 .putExtra(EXTRA_FRAMES, frameCount)
+                .putExtra(EXTRA_CLEANUPS, battleCleanups)
                 .putExtra(EXTRA_WIDTH, frameWidth)
                 .putExtra(EXTRA_HEIGHT, frameHeight)
                 .putExtra(EXTRA_ELAPSED_MS, elapsedMs)
                 .putExtra(EXTRA_FPS, fps)
                 .putExtra(EXTRA_BRIDGED_FRAMES, bridgedFrameCount);
-        var sample = playerSide == null ? previousBattle : stats;
+        var sample = frameBridge == null && previousBattle != null ? previousBattle : stats;
+        update.putExtra(EXTRA_PAUSED, playerSide != null && previousBattle != null);
         update.putExtra(EXTRA_PLAYER_SIDE, playerSide == null ? "" : playerSide.name());
         update.putExtra(EXTRA_MATCH_STATUS, matchStatus);
-        long cooldownRemainingMs = running && playerSide != null && sample != null
+        if (running) update.putExtra(EXTRA_LINEUP, lineup.describe(true));
+        var perf = performance == null ? lastPerformance : performance.snapshot(SystemClock.elapsedRealtime());
+        if (perf != null) {
+            update.putExtra(EXTRA_PERFORMANCE, String.format(java.util.Locale.ROOT,
+                    "最近约 1 秒    取图 %.1f    分析 %.1f fps\n本场平均取图到分析完成 %.2f ms"
+                    + "\n忙时跳过 %d 帧    同毫秒跳过 %d 帧\n上次触发回溯 %s",
+                    perf.acquiredFps(), perf.analyzedFps(), perf.averageLatencyMs(), perf.busySkips(),
+                    perf.timestampSkips(), perf.lastConfirmationMs() < 0 ? "无" : perf.lastConfirmationMs() + " ms"));
+        }
+        if (sample != null) {
+            var battle = sample.battle();
+            String health = switch (battle.health()) {
+                case BASELINE -> "待确认";
+                case STABLE -> "稳定";
+                case DECREASED -> "下降";
+                case UNREADABLE -> "不可读";
+            };
+            boolean special = NinjaCatalog.production().status(sample.fighter()) == NinjaCatalog.Status.MATCHED;
+            String details = special ? "专属规则    敌方忍者  " + sample.fighter().key()
+                    + "    血条  " + health + (battle.filledPixels() < 0 ? "" : " · " + battle.filledPixels() + " px")
+                    + "\n血条下降 " + sample.healthDrops() + " 次    细白段 " + sample.whiteTrails() + " 次"
+                    : "普通规则    仅看查克拉";
+            update.putExtra(EXTRA_BATTLE, details + "    对局  "
+                    + (battle.seconds() < 0 ? "不可读" : battle.seconds() + " 秒"));
+        }
+        long cooldownRemainingMs = running && frameBridge != null && sample != null
                 ? sample.remainingMs(SystemClock.elapsedRealtime()) : 0;
         long bridgeSpanMs = lastCompletedBridgeAtMs - firstCompletedBridgeAtMs;
         double bridgeFps = bridgeSpanMs > 0 ? (bridgedFrameCount - 1) * 1000.0 / bridgeSpanMs : 0;
@@ -386,8 +532,8 @@ public final class CaptureService extends Service {
                 .putExtra(EXTRA_HUD_X, sample == null ? 0 : sample.firstSlotX())
                 .putExtra(EXTRA_HUD_Y, sample == null ? 0 : sample.slotY())
                 .putExtra(EXTRA_HUD_SPACING, sample == null ? 0 : sample.spacing())
-                .putExtra(EXTRA_LAST_SLOTS, playerSide == null || sample == null ? -1 : sample.lastSlots())
-                .putExtra(EXTRA_DEFEATED, playerSide != null && sample != null && sample.defeated())
+                .putExtra(EXTRA_LAST_SLOTS, frameBridge == null || sample == null ? -1 : sample.lastSlots())
+                .putExtra(EXTRA_DEFEATED, frameBridge != null && sample != null && sample.defeated())
                 .putExtra(EXTRA_SINGLE_DROPS, sample == null ? 0L : sample.singleDrops())
                 .putExtra(EXTRA_LAST_DROP_TO, sample == null ? -1 : sample.lastDropTo())
                 .putExtra(EXTRA_COOLDOWN_SKIPS, sample == null ? 0L : sample.cooldownSkips())
@@ -401,7 +547,9 @@ public final class CaptureService extends Service {
 
     private synchronized void stopCapture(String message) {
         handler.removeCallbacks(tick);
+        popup.cancel();
         selection = null;
+        lineup.clear();
         nameMatcher = null;
         if (overlay != null) {
             overlay.close();
@@ -412,6 +560,7 @@ public final class CaptureService extends Service {
             virtualDisplay = null;
         }
         synchronized (bridgeLock) {
+            if (frameBridge != null) frameBridge.close();
             frameBridge = null;
         }
         if (imageReader != null) {
@@ -430,7 +579,7 @@ public final class CaptureService extends Service {
     private Notification buildNotification() {
         return new Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle(getApplicationInfo().loadLabel(getPackageManager()))
-                .setContentText(getString(R.string.capture_reminder, reminderSeconds))
+                .setContentText(getString(usePopup ? R.string.capture_popup : R.string.capture_reminder, reminderSeconds))
                 .setSmallIcon(android.R.drawable.ic_menu_view)
                 .setOngoing(true)
                 .build();

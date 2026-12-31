@@ -1,0 +1,10 @@
+gradle.beforeProject { p ->
+    if (p.name == 'app') p.plugins.withId('com.android.application') {
+        p.androidComponents.finalizeDsl { android ->
+            def arena = android.buildTypes.getByName('arena')
+            arena.applicationIdSuffix = '.arena.stage2'
+            arena.manifestPlaceholders = [appLabel: '阵营计时·二阶段测试']
+            arena.signingConfig = android.signingConfigs.debug
+        }
+    }
+}

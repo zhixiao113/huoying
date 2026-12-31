@@ -2,16 +2,53 @@ package dev.huoying.capture;
 
 import java.nio.ByteBuffer;
 
-/** Sparse samples of the active portrait only. Bench portraits keep their marks across rounds. */
+/** The active cross ends a fighter's timer. Persistent bench crosses locate the next fighter. */
 final class OpponentPortrait {
     private final int width;
     private final int height;
     private final int center;
+    private final int innerBench;
+    private final int outerBench;
+    private long lastScan = -1;
+    private int lastMarks;
 
     OpponentPortrait(int width, int height, boolean left) {
         this.width = width;
         this.height = height;
         center = left ? 254 : 2416;
+        innerBench = left ? 950 : 1735;
+        outerBench = left ? 820 : 1865;
+    }
+
+    // Only positive evidence can advance the lineup. Missing marks may just be occluded.
+    int benchDefeats(ByteBuffer plane, int rowStride, int pixelStride, long now, boolean live) {
+        if (!live || width <= height || height < 240) {
+            lastScan = -1;
+            return 0;
+        }
+        if (lastScan >= 0 && now - lastScan < 80) return 0;
+        int marks = (benchCross(plane, rowStride, pixelStride, innerBench) ? 1 : 0)
+                | (benchCross(plane, rowStride, pixelStride, outerBench) ? 2 : 0);
+        boolean repeated = lastScan >= 0 && now - lastScan <= 350 && marks == lastMarks;
+        lastScan = now;
+        lastMarks = marks;
+        return repeated ? Integer.bitCount(marks) : 0;
+    }
+
+    private boolean benchCross(ByteBuffer plane, int row, int pixel, int centerX) {
+        for (int y = 144; y <= 152; y += 4) {
+            for (int x = centerX - 16; x <= centerX + 16; x += 4) {
+                int ink = color(plane, row, pixel, x, y);
+                if (ink == 0 || color(plane, row, pixel, x, y - 23) == ink
+                        || color(plane, row, pixel, x - 35, y + 6) == ink
+                        || color(plane, row, pixel, x + 35, y + 6) == ink) continue;
+                if (color(plane, row, pixel, x - 26, y - 21) == ink
+                        && color(plane, row, pixel, x + 26, y - 21) == ink
+                        && color(plane, row, pixel, x - 13, y + 14) == ink
+                        && color(plane, row, pixel, x + 13, y + 14) == ink) return true;
+            }
+        }
+        return false;
     }
 
     // The session validates the RGBA plane before calling this method.

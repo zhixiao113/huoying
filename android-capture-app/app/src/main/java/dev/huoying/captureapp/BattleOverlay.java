@@ -37,6 +37,7 @@ final class BattleOverlay {
     private final TextView countdown;
     private final LinearLayout choices;
     private final TextView handle;
+    private final TextView lineup;
     private final TextView left;
     private final TextView right;
     private final float density;
@@ -51,6 +52,7 @@ final class BattleOverlay {
     private int panelWidth;
     private long remainingMs;
     private int lastSlots = -1;
+    private String lastStatus = "定位中";
 
     @SuppressLint("ClickableViewAccessibility") // drag() delegates taps to the TextView's performClick.
     BattleOverlay(Context service, Consumer<PlayerSide> onPick, boolean auto, int reminderSeconds) {
@@ -82,6 +84,12 @@ final class BattleOverlay {
         choices.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
         choices.addView(right, new LinearLayout.LayoutParams(0, -2, 1));
         panel.addView(choices);
+        lineup = label(context, "等待开局阵容", 0);
+        lineup.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
+        lineup.setGravity(Gravity.START);
+        lineup.setPadding(dp(8), dp(3), dp(4), dp(6));
+        lineup.setVisibility(auto ? View.GONE : View.VISIBLE);
+        panel.addView(lineup);
         if (auto) choices.setVisibility(View.GONE);
         root.addView(panel, -1, -2);
 
@@ -115,7 +123,8 @@ final class BattleOverlay {
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
         params.x = Math.max(0, (windows.getCurrentWindowMetrics().getBounds().width() - params.width) / 2);
-        params.y = dp(64);
+        // Keep the initial panel below the game's central clock, including on low-density displays.
+        params.y = Math.max(dp(64), windows.getCurrentWindowMetrics().getBounds().height() / 5);
         params.setTitle("火影阵营计时");
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> move(params.x, params.y));
         windows.addView(root, params);
@@ -154,13 +163,18 @@ final class BattleOverlay {
             handle.setText(auto ? "⠿  自动选边中 · 点此手选" : "⠿  选择我方血条位置");
             handle.setTextColor(0xffffffff);
         }
-        render(0, -1);
+        render(0, -1, "定位中");
     }
 
-    private boolean expanded() { return choices.getVisibility() == View.VISIBLE; }
+    boolean expanded() { return choices.getVisibility() == View.VISIBLE && edge == Edge.NONE; }
+
+    void displayLineup(String text) {
+        if (!text.contentEquals(lineup.getText())) lineup.setText(text);
+    }
 
     private void choicesVisible(boolean show) {
         choices.setVisibility(show ? View.VISIBLE : View.GONE);
+        lineup.setVisibility(show ? View.VISIBLE : View.GONE);
         panelWidth = dp(show ? 200 : 176);
         if (edge == Edge.NONE) {
             params.width = panelWidth;
@@ -168,9 +182,10 @@ final class BattleOverlay {
         }
     }
 
-    void render(long remaining, int slots) {
+    void render(long remaining, int slots, String status) {
         remainingMs = remaining;
         lastSlots = slots;
+        lastStatus = status;
         long tenths = (remaining + 99) / 100;
         String seconds = remaining > 0 ? (tenths / 10) + "." + (tenths % 10) : "";
         int color = remaining > 0 && remaining <= reminderMs ? 0xffffbf66 : 0xff8af2de;
@@ -186,7 +201,7 @@ final class BattleOverlay {
         if (remaining > 0) {
             value = (slots == 0 ? "没豆 " : "") + seconds + " 秒";
         } else {
-            value = slots < 0 ? "准备中" : slots == 0 ? "没豆" : slots + "/4 格";
+            value = slots < 0 ? status : slots == 0 ? "没豆" : slots + "/4 格";
         }
         String text = "⠿  " + side + "  " + value + "  ▾";
         if (!text.contentEquals(handle.getText())) handle.setText(text);
@@ -206,7 +221,7 @@ final class BattleOverlay {
         params.width = WindowManager.LayoutParams.WRAP_CONTENT;
         params.x = 0;
         params.y = arrowY(windows.getCurrentWindowMetrics(), params.y);
-        render(remainingMs, lastSlots);
+        render(remainingMs, lastSlots, lastStatus);
         windows.updateViewLayout(root, params);
     }
 
@@ -220,7 +235,7 @@ final class BattleOverlay {
         params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
         params.width = panelWidth;
         params.x = Math.max(0, Math.min(x, maxX));
-        render(remainingMs, lastSlots);
+        render(remainingMs, lastSlots, lastStatus);
         windows.updateViewLayout(root, params);
     }
 

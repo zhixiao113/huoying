@@ -60,7 +60,7 @@ public final class CandidateChakraAnalyzer {
                            long capturedAtMs, long round, boolean mirrored) {
         if (width < 1 || height < 1) throw new IllegalArgumentException("invalid plane dimensions");
         RgbaFrameCopier.validateLayout(source, width, height, rowStride, pixelStride);
-        var plane = new Plane(source.slice(), width, height, rowStride, pixelStride, mirrored);
+        var plane = new Plane(source, width, height, rowStride, pixelStride, mirrored);
         Rgb[] slotColors = new Rgb[4];
         int litCount = 0;
         boolean sawLit = false;
@@ -84,7 +84,7 @@ public final class CandidateChakraAnalyzer {
             }
         }
 
-        if (!hasSlotContrast(plane, slotColors)) return null;
+        if (!hasSlotContrast(plane, slotColors, litCount)) return null;
         // The left HUD can move outward by one pitch. A dark background patch
         // then looks like an empty leading slot. Let the locator find all four.
         if (mirrored && litCount == 3 && hasExtraLitSlot(plane, slotColors[3])) return null;
@@ -96,7 +96,7 @@ public final class CandidateChakraAnalyzer {
     // identify the row when an elimination effect covers the outer diamond.
     boolean hasEmptyPrefix(ByteBuffer source, int width, int height, int rowStride, int pixelStride,
                            boolean mirrored) {
-        var plane = new Plane(source.slice(), width, height, rowStride, pixelStride, mirrored);
+        var plane = new Plane(source, width, height, rowStride, pixelStride, mirrored);
         Rgb previous = null;
         for (int i = 0; i < 3; i++) {
             double center = roi.firstCenterX() + i * roi.horizontalSpacing();
@@ -119,7 +119,7 @@ public final class CandidateChakraAnalyzer {
     // row has bright cores, even when the glow between them changes color.
     boolean hasBrightCores(ByteBuffer source, int width, int height, int rowStride, int pixelStride,
                            boolean mirrored) {
-        var plane = new Plane(source.slice(), width, height, rowStride, pixelStride, mirrored);
+        var plane = new Plane(source, width, height, rowStride, pixelStride, mirrored);
         int bright = 0;
         for (int i = 0; i < 4; i++) {
             Rgb color = sample(plane, roi.firstCenterX() + i * roi.horizontalSpacing());
@@ -132,7 +132,7 @@ public final class CandidateChakraAnalyzer {
     // Require a common palette and three real gaps across the full patches.
     boolean uniformFullRow(ByteBuffer source, int width, int height, int rowStride, int pixelStride,
                            boolean mirrored) {
-        var plane = new Plane(source.slice(), width, height, rowStride, pixelStride, mirrored);
+        var plane = new Plane(source, width, height, rowStride, pixelStride, mirrored);
         int clearBelow = 0;
         Rgb[] centers = new Rgb[4];
         for (int i = 0; i < 4; i++) {
@@ -159,13 +159,23 @@ public final class CandidateChakraAnalyzer {
                 && gap.distance(extra) >= colors.minimumSlotGapGreenContrast();
     }
 
-    private boolean hasSlotContrast(Plane plane, Rgb[] slotColors) {
+    private boolean hasSlotContrast(Plane plane, Rgb[] slotColors, int litCount) {
         int distinctGaps = 0;
         int distinctCenters = 0;
+        boolean continuousGold = true;
         for (int i = 0; i < 3; i++) {
             double centerX = roi.firstCenterX() + (i + 0.5) * roi.horizontalSpacing();
             Rgb gap = sample(plane, centerX);
             if (gap == null) return false;
+            // The gold energy strip can alternate between yellow and orange, but
+            // unlike full diamonds it has no darker seams between bright cores.
+            // A first-slot refill can light up both edges of a single diamond.
+            // Two filled slots need a darker seam between their separate cores.
+            if (litCount == 2 && i == 2
+                    && gap.intensity() >= Math.min(slotColors[2].intensity(), slotColors[3].intensity())) {
+                return false;
+            }
+            if (gap.red() < 220 || gap.green() < 155 || gap.blue() > 160) continuousGold = false;
             int threshold = colors.minimumSlotGapGreenContrast();
             boolean left = gap.distance(slotColors[i]) >= threshold;
             boolean right = gap.distance(slotColors[i + 1]) >= threshold;
@@ -174,7 +184,7 @@ public final class CandidateChakraAnalyzer {
             if (right) distinctCenters |= 1 << (i + 1);
         }
         // A single bright spot in a continuous bar can contrast with both gaps.
-        return distinctGaps >= 2 && Integer.bitCount(distinctCenters) >= 2;
+        return !continuousGold && distinctGaps >= 2 && Integer.bitCount(distinctCenters) >= 2;
     }
 
     private record Plane(ByteBuffer pixels, int width, int height, int rowStride, int pixelStride, boolean mirrored) {}
@@ -201,8 +211,9 @@ public final class CandidateChakraAnalyzer {
         long green = 0;
         long blue = 0;
         long count = 0;
+        int base = plane.pixels().position();
         for (int y = top; y < bottom; y++) {
-            int row = y * plane.rowStride();
+            int row = base + y * plane.rowStride();
             for (int x = left; x < right; x++) {
                 int offset = row + x * plane.pixelStride();
                 red += plane.pixels().get(offset) & 0xff;
@@ -217,6 +228,8 @@ public final class CandidateChakraAnalyzer {
     enum Slot { EMPTY, LIT, UNKNOWN }
 
     private record Rgb(int red, int green, int blue) {
+        int intensity() { return red + green + blue; }
+
         int distance(Rgb other) {
             return Math.max(Math.abs(red - other.red),
                     Math.max(Math.abs(green - other.green), Math.abs(blue - other.blue)));

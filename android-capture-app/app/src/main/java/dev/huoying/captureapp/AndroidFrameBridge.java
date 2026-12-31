@@ -5,7 +5,11 @@ import android.media.Image;
 import dev.huoying.capture.CandidateCaptureSession;
 
 /** Borrows each plane synchronously. The service owns the image and closes it after submit. */
-final class AndroidFrameBridge {
+final class AndroidFrameBridge implements AutoCloseable {
+    private final FighterOcr ocr = new FighterOcr();
+
+    @Override public void close() { ocr.close(); }
+
     private final CandidateCaptureSession session;
     private final int width;
     private final int height;
@@ -22,6 +26,10 @@ final class AndroidFrameBridge {
             throw new IllegalArgumentException("Unexpected projection image format or size");
         }
         Image.Plane plane = image.getPlanes()[0];
-        return session.submit(plane.getBuffer(), plane.getRowStride(), plane.getPixelStride(), capturedAtMs);
+        var buffer = plane.getBuffer();
+        var stats = session.submit(buffer, plane.getRowStride(), plane.getPixelStride(), capturedAtMs,
+                ocr.take(capturedAtMs));
+        ocr.scan(stats.round(), stats.nameBand(), buffer, plane.getRowStride(), plane.getPixelStride(), capturedAtMs);
+        return stats;
     }
 }

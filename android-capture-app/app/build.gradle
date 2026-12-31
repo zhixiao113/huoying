@@ -2,6 +2,10 @@ plugins {
     id 'com.android.application'
 }
 
+dependencies {
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+}
+
 def releaseSigningValues = [
         'ANDROID_RELEASE_KEYSTORE',
         'ANDROID_RELEASE_STORE_PASSWORD',

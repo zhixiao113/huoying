@@ -98,6 +98,11 @@ public final class CooldownTimer {
         return new Snapshot(round, opponent, remaining, remaining > 0);
     }
 
+    /** Absolute end time, including when confirmation arrived after the observed event. */
+    public synchronized long deadlineMs() {
+        return intervalMs == 0 ? 0 : anchorMs + intervalMs;
+    }
+
     private long remainingAt(long timeMs) {
         if (intervalMs == 0) return 0;
         return Math.max(0, intervalMs - (timeMs - anchorMs));

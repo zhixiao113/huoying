@@ -82,6 +82,17 @@
                     android:contentDescription="@string/ink_overlay" />
             </LinearLayout>
             <View style="@style/InkRule" />
+            <LinearLayout style="@style/InkRow">
+                <View style="@style/InkIcon" android:background="@drawable/ink_phone" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical">
+                    <TextView style="@style/InkText.Label" android:text="@string/popup_mode" android:labelFor="@id/popup" />
+                    <TextView style="@style/InkText.Note" android:text="@string/popup_note" />
+                </LinearLayout>
+                <Switch android:id="@+id/popup" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:minHeight="48dp" android:minWidth="48dp" android:contentDescription="@string/popup_mode" />
+            </LinearLayout>
+            <View style="@style/InkRule" />
             <TextView style="@style/InkText.Note" android:id="@+id/reminder_range"
                 android:layout_marginTop="6dp" android:accessibilityLiveRegion="polite" android:textColor="#AD3022"
                 android:visibility="gone" android:text="@string/reminder_range" />

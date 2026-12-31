@@ -20,11 +20,11 @@ final class AdaptiveChakraReader {
     private final ColorRules colors = ColorRules.initial();
     private final Roi preset;
     private final CandidateChakraAnalyzer primary;
-    private final CandidateChakraAnalyzer[] battleRows = new CandidateChakraAnalyzer[3];
+    private final CandidateChakraAnalyzer[] battleRows;
+    private final CandidateChakraAnalyzer replay;
     private boolean trackingBattle;
     private CandidateChakraAnalyzer active;
     private Roi location;
-    private Roi pending;
     private CandidateChakraAnalyzer probe;
     private int confirmations;
     private long lastGoodMs = -1;
@@ -51,12 +51,10 @@ final class AdaptiveChakraReader {
         primary = new CandidateChakraAnalyzer(preset, colors);
         // Live battles place both rows at the same height. The left portrait
         // shifts the row a few pixels, so sample the middle of that range.
-        int[] offsets = {0, -4, 4};
-        for (int i = 0; i < offsets.length; i++) {
-            double first = (mirrored ? 2670 - 447 : 2221) + offsets[i];
-            var roi = new Roi(first / 2670, 138.0 / 1200, 34.0 / 2670, 0.0038, 0.010);
-            battleRows[i] = new CandidateChakraAnalyzer(roi, colors);
-        }
+        battleRows = battleRows();
+        // The in-game replay moves both rows up, and moves the left row outwards.
+        replay = new CandidateChakraAnalyzer(new Roi((mirrored ? 2670-420 : 2236) / 2670.0,
+                103.0 / 1200, 34.0 / 2670, 0.0038, 0.010), colors);
         active = primary;
         location = preset;
         step = Math.max(1, (int) Math.round(height / 480.0));
@@ -66,6 +64,22 @@ final class AdaptiveChakraReader {
 
     Roi location() {
         return location;
+    }
+
+    private CandidateChakraAnalyzer[] battleRows() {
+        int[] offsets = {0, -4, 4};
+        // Follow small vertical HUD movement using the diamonds themselves.
+        int[] shifts = {0, 7, -7, 14, -14, 21, -21, 25, -25};
+        var rows = new CandidateChakraAnalyzer[offsets.length * shifts.length];
+        int index = 0;
+        for (int dy : shifts) {
+            for (int dx : offsets) {
+                double first = (mirrored ? 2670 - 447 : 2221) + dx;
+                var roi = new Roi(first / 2670, (138+dy) / 1200.0, 34.0 / 2670, 0.0038, 0.010);
+                rows[index++] = new CandidateChakraAnalyzer(roi, colors);
+            }
+        }
+        return rows;
     }
 
     int firstSlotX() {
@@ -110,15 +124,22 @@ final class AdaptiveChakraReader {
         }
         if (width <= height || (lastGoodMs >= 0 && now - lastGoodMs <= LOST_MS)) return null;
 
-        if (probe != null && now - lastProbeMs > 150) probe = null;
+        // A paused match only probes every 200 ms. Keep location confirmation
+        // possible at that cadence without extending the drop comparison window.
+        if (probe != null && now - lastProbeMs > 250) probe = null;
         if (probe == null) {
             if (now < nextSearchMs) return null;
             nextSearchMs = now + SEARCH_INTERVAL_MS;
             // A previously shifted layout may have returned to the normal position.
-            pending = active != primary && primary.read(source, width, height, rowStride,
-                    pixelStride, now, 1, mirrored) != null ? preset : search(source, rowStride, pixelStride);
-            if (pending == null) return null;
-            probe = pending.equals(preset) ? primary : new CandidateChakraAnalyzer(pending, colors);
+            if (active != primary && primary.read(source, width, height, rowStride, pixelStride, now, 1, mirrored) != null) {
+                probe = primary;
+            } else if (replay.read(source, width, height, rowStride, pixelStride, now, 1, mirrored) != null) {
+                probe = replay;
+            } else {
+                var found = search(source, rowStride, pixelStride);
+                if (found == null) return null;
+                probe = new CandidateChakraAnalyzer(found, colors);
+            }
             confirmations = 0;
         }
         var reading = probe.read(source, width, height, rowStride, pixelStride, now, 1, mirrored);
@@ -128,7 +149,7 @@ final class AdaptiveChakraReader {
         }
         lastProbeMs = now;
         if (++confirmations < CONFIRM_FRAMES) return null;
-        location = pending;
+        location = probe.roi();
         active = probe;
         probe = null;
         lastGoodMs = now;
