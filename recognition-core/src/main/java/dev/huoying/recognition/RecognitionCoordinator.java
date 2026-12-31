@@ -188,7 +188,16 @@ public final class RecognitionCoordinator {
         }
         boolean valid = reading != null && decision != ChakraTracker.Decision.LOW_CONFIDENCE;
         if (valid) lastReadingMs = lastFrameMs;
-        return rule.observe(new NinjaRule.Sample(lastFrameMs, valid ? reading : null, decision, drop, battle));
+        var result = rule.observe(new NinjaRule.Sample(lastFrameMs, valid ? reading : null, decision, drop, battle));
+        // With a separately confirmed hit, a pair straddling expiry can represent
+        // the next substitution. Never move an earlier pending spend past expiry.
+        if (result != null && result == drop && rule.allowExpiryOverlap()) {
+            long expiry = timer.deadlineMs();
+            if (firstSeenMs < expiry && expiry <= lastFrameMs && lastFrameMs - firstSeenMs <= 50) {
+                return new CooldownTimer.Event(result.round(), expiry, result.side(), result.confidence());
+            }
+        }
+        return result;
     }
 
     public synchronized ChakraTracker.Snapshot chakraSnapshot() {

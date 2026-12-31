@@ -100,11 +100,11 @@
     <string name="ink_left">我右 · 敌左</string>
     <string name="ink_slots">敌方查克拉 %1$d 格</string>
     <string name="ink_changes">本次更新</string>
-    <string name="ink_notes_lineup">首次收录漩涡博人[桃式显现]</string>
-    <string name="ink_notes_lineup_detail">在阵容出现前开始采集。轻点悬浮窗标题，查看对手名单和当前出场位置。</string>
-    <string name="ink_notes_timer">掉血＋扣豆</string>
-    <string name="ink_notes_timer_detail">识别到该版本博人后，敌方掉血且恰好扣一豆才开始计时，减少派生技触发的误报。</string>
-    <string name="ink_notes_updates">其他忍者沿用原规则</string>
-    <string name="ink_notes_updates_detail">未匹配时仍只看查克拉。博人的血条被挡时可能漏判，刚受击就派生可能误判。</string>
+    <string name="ink_notes_lineup">改善桃博战斗读名</string>
+    <string name="ink_notes_lineup_detail">手动选边后也会读取对手名牌，减少火焰挡住「博」字时的漏识别。</string>
+    <string name="ink_notes_timer">减少替身漏计</string>
+    <string name="ink_notes_timer_detail">改进血条和豆格识别，减少连击后替身、冷却刚结束时替身的漏计。</string>
+    <string name="ink_notes_updates">确认当前判定方式</string>
+    <string name="ink_notes_updates_detail">轻点悬浮窗标题。桃博匹配成功时显示「掉血＋扣豆」，未匹配时显示「仅查克拉」。</string>
     <string name="ink_notes_done">知道了</string>
 </resources>

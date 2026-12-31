@@ -8,6 +8,9 @@ public interface NinjaRule {
     /** Return the original event on confirmation, or null while waiting or ignoring a spend. */
     CooldownTimer.Event observe(Sample sample);
 
+    /** Opt in only for rules with independent evidence of a hit on this spend. */
+    default boolean allowExpiryOverlap() { return false; }
+
     /** Forget unpaired evidence after an observation gap, without losing the fighter's identity. */
     default void discardEvidence() {}
 

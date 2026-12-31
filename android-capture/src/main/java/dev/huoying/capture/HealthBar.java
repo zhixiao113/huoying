@@ -3,7 +3,7 @@ package dev.huoying.capture;
 import dev.huoying.recognition.BattleEvidence;
 import dev.huoying.recognition.BattleEvidence.Health;
 
-/** Measure the contiguous orange core from the portrait inwards, in native pixels. */
+/** Track the end of the orange core, in native pixels. */
 final class HealthBar {
     private final boolean left;
     private int baseline = -1, pending = -1;
@@ -91,20 +91,22 @@ final class HealthBar {
         if (top < 0) return false;
         // Find the outside edge of the upper stroke. The inset excludes both sloping end caps.
         int anchor = v.width()*18/100, start = anchor, end = anchor;
-        for (int x = anchor; x > v.width()*8/100 && start-x <= v.scale(4); x--) {
+        for (int x = anchor; x > v.width()*8/100 && start-x <= v.scale(16); x--) {
             if (border(rgb(v,x,top))) start = x;
         }
         for (int x = anchor; x < v.width()/3 && x-end <= v.scale(7); x++) {
             if (border(rgb(v,x,top))) end = x;
         }
         if (end-start < v.width()*12/100 || end-start > v.width()*20/100) return false;
-        // Follow small translations of the whole bar, keeping the measured width fixed.
-        if (center < 0 || Math.abs(start-origin) > v.scale(10) || Math.abs(end-start-span) > v.scale(5)
+        // Chakra flames interrupt the portrait end. Keep a fixed ruler while the
+        // inner cap stays put, so a flickering border cannot look like damage.
+        if (center < 0 || Math.abs(end - (origin + span)) > v.scale(4)
+                || Math.abs(center - y) > v.scale(10)
                 || lastWidth != v.width() || lastHeight != v.height()) {
+            origin = start;
             span = end-start;
             baseline = pending = -1;
         }
-        origin = start;
         center = y;
         return true;
     }
@@ -118,46 +120,66 @@ final class HealthBar {
     }
 
     private int measureCore(BattleViewport v, int y, int first, int limit) {
-        int area = 0, depth = v.scale(3), rows = 2*depth + 1;
-        int track = 0, trailWidth = 0;
-        boolean bright = false;
+        int depth = v.scale(3), rows = 2*depth + 1;
+        int edge = -1;
         for (int x = first; x < limit; x++) {
-            int orange = 0, pale = 0, white = 0, dark = 0;
+            int orange = 0;
             for (int line = y-depth; line <= y+depth; line++) {
                 int c = rgb(v,x,line);
                 int r = c >> 16, g = c >> 8 & 255, b = c & 255;
-                if (r >= 178 && r-g > 80 && g-b > 15) {
-                    orange++;
-                } else if (r >= 8 && r < 178 && r > g+3 && g < 110 && b < 95) {
+                if (r >= 178 && r-g > 80 && g-b > 15) orange++;
+            }
+            if (orange * 2 < rows) continue;
+            if (edge >= 0 && edge != x && (x > first + v.scale(130)
+                    || x-edge > v.scale(32) || !flameBelow(v, y, edge, x))) return -1;
+            edge = x+1;
+        }
+        if (edge <= first || !checkTrack(v, y, edge, limit, depth)) return -1;
+        return (edge-first)*rows;
+    }
+
+    // A blue flame rising out of a diamond can split the orange fill. It must
+    // also cross the lower border, unlike a flash or gap inside the bar.
+    private boolean flameBelow(BattleViewport v, int y, int start, int end) {
+        for (int x = start; x < end; x++) {
+            int c = rgb(v, x, y + v.scale(9));
+            int r = c >> 16, g = c >> 8 & 255, b = c & 255;
+            if (b >= 100 && b > r+15 && b > g) return true;
+        }
+        return false;
+    }
+
+    private boolean checkTrack(BattleViewport v, int y, int edge, int limit, int depth) {
+        whiteTrail = false;
+        if (edge == limit) return true;
+        int rows = 2*depth + 1;
+        int track = 0, trailWidth = 0;
+        boolean bright = false;
+        // Near full health the visible empty track extends into the sloping cap.
+        for (int x = edge; x < limit + v.scale(8); x++) {
+            int pale = 0, white = 0, dark = 0;
+            for (int line = y-depth; line <= y+depth; line++) {
+                int c = rgb(v,x,line);
+                int r = c >> 16, g = c >> 8 & 255, b = c & 255;
+                int low = Math.min(r,Math.min(g,b));
+                int spread = Math.max(r,Math.max(g,b)) - low;
+                if (low >= 180 && spread <= 55) white++;
+                if (r >= 24 && r < 185 && g < 155 && b < 155) {
                     dark++;
-                } else {
-                    int low = Math.min(r,Math.min(g,b));
-                    int spread = Math.max(r,Math.max(g,b)) - low;
-                    if (low >= (trailWidth > 0 ? 90 : 105) && spread <= 36) {
-                        pale++;
-                        if (low >= 180) white++;
-                    } else if (r >= 180 && g >= 125 && b >= 100 && r > g && g >= b) {
-                        pale++; // antialiasing between the orange and white columns
-                    }
+                } else if (low >= 90 && spread <= 60 || r >= 180 && g >= 125 && b >= 95) {
+                    pale++;
                 }
             }
-            if (orange * 2 >= rows) {
-                if (track > 0 || trailWidth > 0) return -1;
-                area += orange;
-                continue;
-            }
-            if (track >= 2) continue; // effects behind the translucent empty track
-            if ((orange + pale + dark) * 3 < rows * 2) return -1;
             if (dark * 2 >= rows) {
-                track++;
+                if (++track >= 2) {
+                    whiteTrail = bright;
+                    return true;
+                }
             } else if (pale * 2 >= rows && track == 0) {
-                trailWidth++;
+                if (++trailWidth > v.scale(10)) return false;
                 if (white * 2 >= rows) bright = true;
-            } else return -1;
+            } else return false;
         }
-        // Only a narrow flash touching both the fill and a verified empty track is a light hit.
-        if (bright && (track < 2 || trailWidth > v.scale(10))) return -1;
-        whiteTrail = bright;
-        return area > 0 ? area : -1;
+        return false;
     }
 }

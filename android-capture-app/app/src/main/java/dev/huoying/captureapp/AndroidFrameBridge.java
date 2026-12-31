@@ -1,13 +1,15 @@
 package dev.huoying.captureapp;
 
 import android.media.Image;
+import android.content.res.AssetManager;
 
 import dev.huoying.capture.CandidateCaptureSession;
 import dev.huoying.capture.MatchLineup;
 
 /** Borrows each plane synchronously. The service owns the image and closes it after submit. */
 final class AndroidFrameBridge implements AutoCloseable {
-    private FighterOcr ocr = new FighterOcr();
+    private FighterOcr ocr;
+    private final AssetManager assets;
     private final CandidateCaptureSession.PlayerSide playerSide;
     private int position = -1;
 
@@ -17,7 +19,9 @@ final class AndroidFrameBridge implements AutoCloseable {
     private final int width;
     private final int height;
 
-    AndroidFrameBridge(int width, int height, CandidateCaptureSession.PlayerSide playerSide) {
+    AndroidFrameBridge(AssetManager assets, int width, int height, CandidateCaptureSession.PlayerSide playerSide) {
+        this.assets = assets;
+        ocr = new FighterOcr(assets);
         this.width = width;
         this.height = height;
         this.playerSide = playerSide;
@@ -40,7 +44,7 @@ final class AndroidFrameBridge implements AutoCloseable {
         // Bench crosses can correct the slot even if the large defeat cross was missed.
         if (position >= 0 && position != next) {
             ocr.close();
-            ocr = new FighterOcr();
+            ocr = new FighterOcr(assets);
             session = newSession();
         }
         position = next;

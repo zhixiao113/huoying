@@ -22,6 +22,7 @@ final class AdaptiveChakraReader {
     private final CandidateChakraAnalyzer primary;
     private final CandidateChakraAnalyzer[] battleRows;
     private final CandidateChakraAnalyzer replay;
+    private final CandidateChakraAnalyzer replayLower, replayInset;
     private boolean trackingBattle;
     private CandidateChakraAnalyzer active;
     private Roi location;
@@ -55,6 +56,10 @@ final class AdaptiveChakraReader {
         // The in-game replay moves both rows up, and moves the left row outwards.
         replay = new CandidateChakraAnalyzer(new Roi((mirrored ? 2670-420 : 2236) / 2670.0,
                 103.0 / 1200, 34.0 / 2670, 0.0038, 0.010), colors);
+        replayLower = new CandidateChakraAnalyzer(new Roi(replay.roi().firstCenterX() + (mirrored ? 5 : -5)/2670.0,
+                114.0 / 1200, 34.0 / 2670, 0.0038, 0.010), colors);
+        replayInset = new CandidateChakraAnalyzer(new Roi(replay.roi().firstCenterX() + (mirrored ? 10 : -10)/2670.0,
+                114.0 / 1200, 34.0 / 2670, 0.0038, 0.010), colors);
         active = primary;
         location = preset;
         step = Math.max(1, (int) Math.round(height / 480.0));
@@ -88,6 +93,28 @@ final class AdaptiveChakraReader {
     }
 
     ChakraObservation read(ByteBuffer source, int rowStride, int pixelStride, long now) {
+        // A confirmed replay row may shake downward. Prefer it to transient
+        // highlights at the live battle coordinates while its diamonds are visible.
+        boolean checkingReplay = !trackingBattle && active == replay && now - lastGoodMs <= 1000;
+        if (checkingReplay) {
+            var reading = replay.read(source, width, height, rowStride, pixelStride, now, 1, mirrored);
+            if (reading == null || reading.fillRatio() == 0
+                    && !replay.hasEmptyPrefix(source, width, height, rowStride, pixelStride, mirrored)) {
+                reading = replayLower.read(source, width, height, rowStride, pixelStride, now, 1, mirrored);
+                if (reading == null) {
+                    reading = replayInset.read(source, width, height, rowStride, pixelStride, now, 1, mirrored);
+                }
+                if (reading == null) {
+                    reading = replay.readFlare(source, width, height, rowStride, pixelStride, now, mirrored);
+                }
+            }
+            if (reading != null) {
+                probe = null;
+                location = replay.roi();
+                lastGoodMs = now;
+                return reading;
+            }
+        }
         // Recheck the battle row even if an earlier search is still reading
         // portrait highlights. Never compare counts across a change of layout.
         boolean partial = false;
@@ -103,6 +130,8 @@ final class AdaptiveChakraReader {
                 }
             }
             if (!trackingBattle && lastGoodMs >= 0 && now - lastGoodMs <= LOST_MS) return null;
+            if (active == replay && reading.fillRatio() == 1
+                    && !row.uniformFullRow(source, width, height, rowStride, pixelStride, mirrored)) continue;
             trackingBattle = true;
             location = row.roi();
             lastGoodMs = now;
@@ -115,7 +144,7 @@ final class AdaptiveChakraReader {
         }
         if (trackingBattle && now - lastGoodMs <= LOST_MS) return null;
         trackingBattle = false;
-        var result = active.read(source, width, height, rowStride, pixelStride, now, 1, mirrored);
+        var result = checkingReplay ? null : active.read(source, width, height, rowStride, pixelStride, now, 1, mirrored);
         if (result != null) {
             location = active.roi();
             lastGoodMs = now;

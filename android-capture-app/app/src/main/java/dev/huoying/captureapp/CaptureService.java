@@ -110,6 +110,8 @@ public final class CaptureService extends Service {
     private volatile long lastCompletedBridgeAtMs = Long.MIN_VALUE;
     private volatile CandidateCaptureSession.Stats stats;
     private CandidateCaptureSession.Stats previousBattle;
+    // Diagnostic text only. Never restore a fighter or timer from a finished round.
+    private volatile String lastSpecialName;
     private int frameWidth;
     private int frameHeight;
     private AndroidFrameBridge frameBridge;
@@ -223,6 +225,7 @@ public final class CaptureService extends Service {
         lastCompletedBridgeAtMs = Long.MIN_VALUE;
         stats = null;
         previousBattle = null;
+        lastSpecialName = null;
         pendingImageOwner.set(null);
         virtualDisplay = projection.createVirtualDisplay(
                 "HuoyingCaptureDiagnostics", frameWidth, frameHeight, density,
@@ -249,8 +252,11 @@ public final class CaptureService extends Service {
             playerSide = selected;
             lineup.select(selected);
             screens.reset();
-            if (active) previousBattle = null;
-            frameBridge = active ? new AndroidFrameBridge(frameWidth, frameHeight, selected) : null;
+            if (active) {
+                previousBattle = null;
+                lastSpecialName = null;
+            }
+            frameBridge = active ? new AndroidFrameBridge(getAssets(), frameWidth, frameHeight, selected) : null;
             if (performance != null) lastPerformance = performance.snapshot(SystemClock.elapsedRealtime());
             performance = active ? new FramePerformance(SystemClock.elapsedRealtime()) : null;
             if (active || previousBattle == null) {
@@ -448,6 +454,9 @@ public final class CaptureService extends Service {
             synchronized (bridgeLock) {
                 if (frameBridge == current) {
                     stats = frameBridge.submit(image, capturedAtMs, lineup);
+                    if (stats.fighter() != null) {
+                        lastSpecialName = specialRule(stats) ? stats.fighter().key() : null;
+                    }
                     lineup.observe(stats, capturedAtMs);
                     if (firstCompletedBridgeAtMs == Long.MIN_VALUE) {
                         firstCompletedBridgeAtMs = capturedAtMs;
@@ -524,6 +533,11 @@ public final class CaptureService extends Service {
                     + "    血条  " + health + (battle.filledPixels() < 0 ? "" : " · " + battle.filledPixels() + " px")
                     + "\n血条下降 " + sample.healthDrops() + " 次    细白段 " + sample.whiteTrails() + " 次"
                     : "普通规则    仅看查克拉";
+            String lastName = lastSpecialName;
+            if (!special && sample.fighter() == null && frameBridge == null && lastName != null) {
+                details = "上一场专属规则    " + lastName
+                        + "\n血条下降 " + sample.healthDrops() + " 次    细白段 " + sample.whiteTrails() + " 次";
+            }
             update.putExtra(EXTRA_BATTLE, details + "    对局  "
                     + (battle.seconds() < 0 ? "不可读" : battle.seconds() + " 秒"));
         }

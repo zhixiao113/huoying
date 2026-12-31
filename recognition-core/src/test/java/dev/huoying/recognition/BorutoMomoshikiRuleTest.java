@@ -64,6 +64,23 @@ class BorutoMomoshikiRuleTest {
         }
     }
 
+    @Test void onlyConsecutiveHitsAllowALateSpendAndAGapCancelsIt() {
+        for (int interval : new int[]{575,650,651}) {
+            for (int age : new int[]{576,650,651}) {
+                var rule = catalog.newRule(name);
+                assertNull(rule.observe(frame(1000-interval,DECREASED,2,-1)));
+                assertNull(rule.observe(frame(1000,DECREASED,2,-1)));
+                var spend = frame(1040+age,STABLE,1,1000+age);
+                assertSame(interval <= 650 && age <= 650 ? spend.singleDrop() : null,rule.observe(spend));
+            }
+        }
+        var rule = catalog.newRule(name);
+        rule.observe(frame(100,DECREASED,2,-1));
+        rule.observe(frame(600,DECREASED,2,-1));
+        rule.observe(frame(750,UNREADABLE,2,-1));
+        assertNull(rule.observe(frame(1050,STABLE,1,1010)));
+    }
+
     @Test void lateDamagePreservesOriginalTimeButExpiresAfter120ms() {
         for (int delay : new int[]{120,121}) {
             var rule = catalog.newRule(name);

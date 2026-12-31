@@ -74,6 +74,53 @@ class BattleEvidenceTest {
         }
     }
 
+    @Test void obstructedNameNeedsTwoCompleteVersionsCorrectWidthAndIndependentGlyphs() {
+        var label = new FighterLabel(true,322,44);
+        var names = NinjaCatalog.production().names();
+        var rows = new String[]{"漩涡人[桃式显现]", "漩涡人[桃式显现", null};
+        var name = new NinjaName("漩涡博人[桃式显现]");
+        assertNull(label.consensus(rows));
+        assertEquals(name,label.obstructed(rows,names,"漩涡博人"::equals));
+        assertNull(label.obstructed(rows,names,ignored -> false));
+        assertNull(new FighterLabel(false,322,44).obstructed(rows,names,ignored -> true));
+        assertNull(new FighterLabel(true,280,44).obstructed(rows,names,ignored -> true));
+        assertNull(label.obstructed(rows,java.util.Set.of(name,new NinjaName("漩涡鸣人[桃式显现]")),
+                ignored -> true));
+        for (String line : new String[]{null, "桃式显现", "漩涡人[桃式]", "漩涡人[楔]",
+                "漩涡博[桃式显现]", "漩涡鸣人[桃式显现]", "漩涡人[桃式显现](甲)"}) {
+            assertNull(label.obstructed(new String[]{rows[0],line,null},names,ignored -> true));
+        }
+    }
+
+    @Test void nicknameCurveSurvivesGlareButSquareBracketsCannotReplaceIt() {
+        int w = 420, h = 44;
+        int[] ink = new int[w*h];
+        Arrays.fill(ink, 255);
+        for (int y = 5; y < 39; y++) {
+            int row = y*w;
+            Arrays.fill(ink,row+24,row+168,0);
+            Arrays.fill(ink,row+185,row+330,0);
+            Arrays.fill(ink,row+360,row+397,0);
+            boolean cap = y < 9 || y >= 35;
+            Arrays.fill(ink,row+173,row+(cap ? 181 : 177),0);
+            Arrays.fill(ink,row+(cap ? 333 : 337),row+341,0);
+        }
+        var expected = new FighterLabel.Span(24, new FighterLabel(true,322,h));
+        assertNull(FighterLabel.locate(ink,w,h,false));
+        for (int y = 5; y < 39; y++) {
+            int left = y*w+346;
+            boolean tip = y < 10 || y >= 34;
+            Arrays.fill(ink,left+(tip ? 1 : 0),left+(tip ? 6 : 3),0);
+        }
+        assertEquals(expected,FighterLabel.locate(ink,w,h,false));
+        for (int y = 0; y < 5; y++) Arrays.fill(ink,y*w+327,y*w+341,0);
+        for (boolean left : new boolean[]{true,false}) {
+            assertEquals(expected,FighterLabel.locate(ink,w,h,left));
+        }
+        for (int y = 0; y < h; y++) Arrays.fill(ink,y*w+333,y*w+341,255);
+        assertNull(FighterLabel.locate(ink,w,h,false));
+    }
+
     @Test void fullNameMustAgreeWithBoundaryAndTwoOcrViews() {
         var version = new FighterLabel(true, 192, 40);
         assertEquals(new NinjaName("大蛇丸[百战]"), version.consensus(
@@ -214,6 +261,84 @@ class BattleEvidenceTest {
                 assertEquals(Health.STABLE, bar.read(view,14,733).health());
             }
             assertEquals(11, plane.position());
+        }
+    }
+
+    @Test void chakraFlamesDoNotMoveTheHealthOriginOrHideTheEdgeOnEitherSide() {
+        int w = 2670, h = 1200;
+        var plane = ByteBuffer.allocate(w*h*4);
+        Arrays.fill(plane.array(), (byte)0x75);
+        var view = BattleViewport.locate(plane,w,h,w*4,4);
+        for (boolean left : new boolean[]{true,false}) {
+            for (int edge : new int[]{389,463,663}) {
+                var bar = new HealthBar(left);
+                int initial = -1;
+                for (int i = 0; i < 6; i++) {
+                    draw(view,left,edge - (i >= 4 ? 1 : 0));
+                    if (i % 2 == 0) {
+                        for (int y = 92; y <= 110; y++) {
+                            for (int x = 376; x < 387; x++) pixel(view,left,x,y,0x4753aaff);
+                        }
+                    }
+                    var b = bar.read(view,33,100+i*33);
+                    if (i == 0) initial = b.filledPixels();
+                    assertEquals(initial - (i >= 4 ? 7 : 0),b.filledPixels());
+                    if (i == 5) assertEquals(Health.DECREASED,b.health());
+                    else assertNotEquals(Health.DECREASED,b.health());
+                }
+                draw(view,left,edge);
+                stripe(view,left,376,6,0x4753aaff);
+                assertEquals(Health.UNREADABLE,bar.read(view,33,350).health());
+            }
+        }
+    }
+
+    @Test void flareRequiresAConfirmedReplayAndTwoDistinctEmptyDiamonds() {
+        int w = 2670, h = 1200;
+        var plane = ByteBuffer.allocate(w*h*4);
+        Arrays.fill(plane.array(), (byte)0x75);
+        var view = BattleViewport.locate(plane,w,h,w*4,4);
+        var reader = new AdaptiveChakraReader(w,h,true);
+        for (int i = 0; i < 4; i++) {
+            for (int x = 415-i*34; x < 425-i*34; x++) {
+                for (int y = 97; y < 109; y++) pixel(view,true,x,y,i == 0 ? 0x19315dff : 0x9be5ffff);
+            }
+        }
+        for (int i = 0; i < 3; i++) reader.read(plane,w*4,4,100+i*40);
+        assertEquals(420,reader.firstSlotX());
+        for (int y = 95; y < 122; y++) {
+            for (int x = 300; x < 430; x++) pixel(view,true,x,y,0xffffffff);
+        }
+        assertNull(reader.read(plane,w*4,4,220));
+        for (int y = 104; y < 116; y++) {
+            for (int x = 381; x < 425; x++) {
+                pixel(view,true,x,y,x < 391 || x >= 415 ? 0x1d4168ff : 0x5094a0ff);
+            }
+        }
+        assertEquals(0.5,reader.read(plane,w*4,4,260).fillRatio());
+    }
+
+    @Test void onlyHitConfirmedPairsWithinOneShortFrameCanOverlapExpiry() {
+        int w = 2670, h = 1200;
+        var plane = ByteBuffer.allocate(w*h*4);
+        Arrays.fill(plane.array(), (byte)0x75);
+        var view = BattleViewport.locate(plane,w,h,w*4,4);
+        var name = new NinjaName("漩涡博人[桃式显现]");
+        for (int interval : new int[]{20,41,50,51}) {
+            var clock = new java.util.concurrent.atomic.AtomicLong();
+            var session = new CandidateCaptureSession(w,h,clock::get);
+            for (int t : new int[]{800,840,900,940,15750,15790,15873,15873+interval}) {
+                clock.set(t);
+                int slots = t < 900 ? 3 : t < 15873 ? 2 : 1;
+                draw(view,false,500+slots*4);
+                diamonds(view,slots);
+                var sample = session.submit(plane,w*4,4,t,name);
+                if (t == 15873+interval) {
+                    boolean overlap = interval >= 27 && interval <= 50;
+                    assertEquals(overlap ? 2 : 1,sample.starts());
+                    assertEquals(overlap ? 30900 : 15900,sample.deadlineMs());
+                }
+            }
         }
     }
 

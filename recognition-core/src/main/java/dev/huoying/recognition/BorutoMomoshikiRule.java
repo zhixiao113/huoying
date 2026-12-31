@@ -8,12 +8,18 @@ final class BorutoMomoshikiRule implements NinjaRule {
     // Relative to the first frame of the spend, not its later two-frame confirmation.
     private static final int BEFORE_MS = 250;
     private static final int AFTER_MS = 120;
+    // A substitution can follow the last strike of a combo by more than half a second.
+    private static final int COMBO_MS = 650;
+    private boolean combo;
     private long damageAt = -1;
     private CooldownTimer.Event pending;
     private double remaining;
 
+    @Override public boolean allowExpiryOverlap() { return true; }
+
     @Override public void discardEvidence() {
         damageAt = -1;
+        combo = false;
         pending = null;
     }
 
@@ -32,7 +38,10 @@ final class BorutoMomoshikiRule implements NinjaRule {
                 || sample.reading() != null && sample.reading().fillRatio() != remaining)) {
             pending = null;
         }
-        if (health == Health.DECREASED) damageAt = now;
+        if (health == Health.DECREASED) {
+            combo = damageAt >= 0 && now - damageAt <= COMBO_MS;
+            damageAt = now;
+        }
         if (sample.singleDrop() != null) {
             pending = sample.singleDrop();
             remaining = sample.reading().fillRatio();
@@ -41,7 +50,7 @@ final class BorutoMomoshikiRule implements NinjaRule {
         // until we can attribute it to a stable count instead of timing the prior skill.
         if (pending == null || damageAt < 0 || sample.reading() == null) return null;
         long offset = damageAt - pending.observedAtMs();
-        if (offset < -BEFORE_MS || offset > AFTER_MS) return null;
+        if (offset < -(combo ? COMBO_MS : BEFORE_MS) || offset > AFTER_MS) return null;
         var confirmed = pending;
         discardEvidence();
         return confirmed;

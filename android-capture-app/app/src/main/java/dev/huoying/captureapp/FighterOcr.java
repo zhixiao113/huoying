@@ -1,6 +1,8 @@
 package dev.huoying.captureapp;
 
+import android.content.res.AssetManager;
 import android.graphics.Bitmap;
+import android.graphics.Typeface;
 import android.graphics.Canvas;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
@@ -16,12 +18,17 @@ import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
 import dev.huoying.capture.CandidateCaptureSession.NameBand;
 import dev.huoying.capture.FighterLabel;
 import dev.huoying.recognition.NinjaName;
+import dev.huoying.recognition.NinjaCatalog;
 
 import java.nio.ByteBuffer;
+import java.util.concurrent.ForkJoinPool;
 import java.util.zip.CRC32;
 
 /** One small private bitmap in flight. Results belong to this bridge and one fighter only. */
 final class FighterOcr implements AutoCloseable {
+    private final AssetManager assets;
+    FighterOcr(AssetManager assets) { this.assets = assets; }
+
     private TextRecognizer client;
     private boolean busy, closed;
     private long round, nextScan, candidateAt, candidateInk, readyAt;
@@ -58,10 +65,10 @@ final class FighterOcr implements AutoCloseable {
         try {
             if (client == null) client = TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
             busy = true;
-            client.process(InputImage.fromBitmap(crop, 0)).addOnCompleteListener(task -> {
+            client.process(InputImage.fromBitmap(crop, 0)).addOnCompleteListener(ForkJoinPool.commonPool(), task -> {
                 NinjaName name = null;
                 try {
-                    if (task.isSuccessful() && !isClosed()) name = input.parse(task.getResult());
+                    if (task.isSuccessful() && !isClosed()) name = input.parse(task.getResult(), assets);
                 } finally {
                     crop.recycle();
                     finish(fighterRound, now, input.inkId(), name);
@@ -87,7 +94,7 @@ final class FighterOcr implements AutoCloseable {
     }
 
     record Label(Bitmap bitmap, FighterLabel geometry, long inkId) {
-        NinjaName parse(Text result) {
+        NinjaName parse(Text result, AssetManager assets) {
             String[] rows = new String[3];
             for (var block : result.getTextBlocks()) {
                 for (var line : block.getLines()) {
@@ -98,13 +105,71 @@ final class FighterOcr implements AutoCloseable {
                     rows[row] = rows[row] == null ? line.getText() : "";
                 }
             }
-            return geometry.consensus(rows);
+            var exact = geometry.consensus(rows);
+            if (exact != null) return exact;
+            return geometry.obstructed(rows, NinjaCatalog.production().names(), base -> matches(base, assets));
+        }
+
+        // Compare the four visible character cells with the bundled reference font.
+        // Use the original proportions in the first OCR image, never the nickname.
+        private boolean matches(String base, AssetManager assets) {
+            int h = geometry.height(), pitch = Math.round(h * 0.85f), pad = h/3;
+            if (pitch * base.length() > geometry.width()) return false;
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            try {
+                paint.setTypeface(Typeface.createFromAsset(assets, "arena-reference.otf"));
+            } catch (RuntimeException missingFont) {
+                return false;
+            }
+            paint.setTextSize(pitch);
+            paint.setStyle(Paint.Style.FILL_AND_STROKE);
+            paint.setStrokeWidth(h/22f);
+            Bitmap tile = Bitmap.createBitmap(pitch,h,Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(tile);
+            int[] reference = new int[pitch*h], actual = new int[4*pitch*h];
+            double total = 0;
+            try {
+                for (int i = 0; i < base.length(); i++) {
+                    tile.eraseColor(0);
+                    canvas.drawText(base,i,i+1,0,h*0.85f,paint);
+                    tile.getPixels(reference,0,pitch,0,0,pitch,h);
+                    bitmap.getPixels(actual,0,2*pitch,2*(pad+i*pitch),2*pad,2*pitch,2*h);
+                    double score = overlap(reference,actual,pitch,h);
+                    if (score < 0.35) return false;
+                    total += score;
+                }
+                return total >= 0.60 * base.length();
+            } finally {
+                tile.recycle();
+            }
+        }
+
+        // Dice similarity across small alignment shifts. The OCR tile is double size.
+        private static double overlap(int[] ref, int[] image, int w, int h) {
+            int count = 0, best = 0, shift = Math.max(1,h/12);
+            for (int k = 0; k < ref.length; k++) {
+                if (ref[k] < 0) count++;
+                if ((image[k/w*4*w + k%w*2]&255) <= 100) count++;
+            }
+            if (count == 0) return 0;
+            for (int dy = -shift; dy <= shift; dy++) {
+                for (int dx = -shift; dx <= shift; dx++) {
+                    int shared = 0;
+                    for (int y = Math.max(0,-dy); y < Math.min(h,h-dy); y++) {
+                        for (int x = Math.max(0,-dx); x < Math.min(w,w-dx); x++) {
+                            if (ref[y*w+x] < 0 && (image[(y+dy)*4*w+2*(x+dx)]&255) <= 100) shared++;
+                        }
+                    }
+                    best = Math.max(best,shared);
+                }
+            }
+            return 2.0*best/count;
         }
     }
 
     static Label crop(NameBand band, ByteBuffer plane, int row, int pixel) {
         int w = band.width(), h = band.height();
-        int[] ink = new int[w*h], columns = new int[w];
+        int[] ink = new int[w*h];
         for (int y = 0; y < h; y++) {
             int offset = plane.position() + (band.top()+y)*row + band.left()*pixel;
             for (int x = 0; x < w; x++, offset += pixel) {
@@ -112,51 +177,15 @@ final class FighterOcr implements AutoCloseable {
                 int min = Math.min(r, Math.min(g,b));
                 int grey = Math.max(r, Math.max(g,b))-min > 52 ? 255 : 255-min;
                 ink[y*w+x] = 0xff000000 | grey * 0x10101;
-                if (grey <= 100) columns[x]++;
             }
         }
-        int first = -1, last = -1;
-        // Scan from the portrait. Ignore the portrait's rim outside the label.
-        for (int i = h/3; i < w; i++) {
-            int x = band.enemyLeft() ? i : w-1-i;
-            if (columns[x] >= Math.max(1,h/20)) {
-                if (first < 0) first = i;
-                last = i;
-            } else if (last >= 0 && i-last > h*3/5) break;
-        }
-        if (first < 0 || first > h*2 || last-first < h || last >= w-2) return null;
-        int start = band.enemyLeft() ? first : w-1-last;
-        int end = band.enemyLeft() ? last+1 : w-first;
-        int boundary = -1, marks = 0;
-        for (int x = start; x < end;) {
-            if (columns[x] < Math.max(1,h/20)) { x++; continue; }
-            int from = x;
-            while (x < end && columns[x] >= Math.max(1,h/20)) x++;
-            if (!opening(ink, w, h, from, x)) {
-                if (boundary < 0 && x-from >= 3 && x-from <= h/4) {
-                    int high = 0;
-                    for (int k = from; k < x; k++) high = Math.max(high, columns[k]);
-                    if (high > h*0.61) marks++;
-                }
-                continue;
-            }
-            if (boundary >= 0) return null;
-            boundary = from;
-        }
-        if (boundary < 0 || marks != 0 && marks != 2) return null;
-        if (boundary-start < h || end-boundary < h/2) return null;
-        // A sliver of the portrait can precede the first character.
-        int next = start;
-        while (next < boundary && columns[next] > 0) next++;
-        if (next-start < h/4 && next+h/3 < boundary && columns[next+h/3] == 0) {
-            while (next < boundary && columns[next] == 0) next++;
-            start = next;
-        }
-        int length = boundary-start, pad = h/3;
-        if (length < h) return null;
+        var span = FighterLabel.locate(ink, w, h, band.enemyLeft());
+        if (span == null) return null;
+        int start = span.start(), length = span.label().width(), pad = h/3;
+        int boundary = start + length;
         CRC32 mask = new CRC32();
         mask.update(h);
-        mask.update(marks);
+        mask.update(span.label().version() ? 2 : 0);
         for (int y = 0; y < h; y++) {
             for (int x = start; x < boundary; x++) mask.update((ink[y*w+x]&255) <= 100 ? 1 : 0);
         }
@@ -165,7 +194,7 @@ final class FighterOcr implements AutoCloseable {
         image.setPixels(ink,start,w,pad,pad,length,h);
         Bitmap batch = variants(image);
         image.recycle();
-        return new Label(batch, new FighterLabel(marks == 2, length, h), mask.getValue());
+        return new Label(batch, span.label(), mask.getValue());
     }
 
     // Read three renditions in a single offline request. Repeating an identical image
@@ -183,31 +212,6 @@ final class FighterOcr implements AutoCloseable {
                 2,0,0,0,-95, 0,2,0,0,-95, 0,0,2,0,-95, 0,0,0,1,0}));
         canvas.drawBitmap(image,null,new Rect(0,h*2,wide,h*3),paint);
         return batch;
-    }
-
-    // Both tips curve right. Square brackets have a broad cap instead.
-    private static boolean opening(int[] ink, int w, int h, int from, int end) {
-        if (end-from < 3 || end-from > h/4) return false;
-        int top = h, bottom = -1, max = 0;
-        int[] centers = new int[h], counts = new int[h];
-        for (int y = 0; y < h; y++) {
-            for (int x = from; x < end; x++) {
-                if ((ink[y*w+x] & 255) <= 100) {
-                    counts[y]++;
-                    centers[y] += 10*(x-from);
-                }
-            }
-            if (counts[y] == 0) continue;
-            centers[y] /= counts[y];
-            max = Math.max(max, counts[y]);
-            top = Math.min(y,top);
-            bottom = y;
-        }
-        if (bottom-top < h*0.56) return false;
-        int mid = (bottom+top)/2;
-        for (int y = top; y <= bottom; y++) if (counts[y] == 0) return false;
-        return max <= counts[mid]+Math.max(1,h/24)
-                && centers[top+1]-centers[mid] >= h/5 && centers[bottom-1]-centers[mid] >= h/5;
     }
 
     private synchronized boolean isClosed() { return closed; }
