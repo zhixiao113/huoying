@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:background="#F6F1E5" android:forceDarkAllowed="false">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:paddingHorizontal="22dp" android:paddingVertical="20dp">
+        <LinearLayout style="@style/InkRow" android:minHeight="36dp" android:layout_marginBottom="10dp">
+            <ImageView android:layout_width="26dp" android:layout_height="26dp"
+                android:src="@drawable/ink_star" android:background="@drawable/ink_seal"
+                android:padding="3dp" android:contentDescription="@null" />
+            <TextView style="@style/InkText.Label" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_marginStart="10dp" android:textSize="21sp" android:accessibilityHeading="true"
+                android:text="@string/ink_changes" />
+            <TextView style="@style/InkText" android:id="@+id/notes_version"
+                android:textColor="#AD3022" android:textStyle="bold" />
+        </LinearLayout>
+        <View style="@style/InkRule" android:background="#252620" />
+        <View style="@style/InkRule" android:background="#252620" android:layout_marginTop="1dp" />
+        <TextView style="@style/InkText.Label" android:layout_marginTop="14dp"
+            android:drawableStart="@drawable/ink_layers" android:text="@string/ink_notes_lineup" />
+        <TextView style="@style/InkText.Note" android:textSize="14sp" android:lineSpacingExtra="3dp"
+            android:layout_marginTop="5dp" android:text="@string/ink_notes_lineup_detail" />
+        <View style="@style/InkRule" android:layout_marginTop="13dp" />
+        <TextView style="@style/InkText.Label" android:layout_marginTop="14dp"
+            android:drawableStart="@drawable/ink_phone" android:text="@string/ink_notes_timer" />
+        <TextView style="@style/InkText.Note" android:textSize="14sp" android:lineSpacingExtra="3dp"
+            android:layout_marginTop="5dp" android:text="@string/ink_notes_timer_detail" />
+        <View style="@style/InkRule" android:layout_marginTop="13dp" />
+        <TextView style="@style/InkText.Label" android:layout_marginTop="14dp"
+            android:drawableStart="@drawable/ink_refresh" android:text="@string/ink_notes_updates" />
+        <TextView style="@style/InkText.Note" android:textSize="14sp" android:lineSpacingExtra="3dp"
+            android:layout_marginTop="5dp" android:text="@string/ink_notes_updates_detail" />
+        <Button style="@style/InkAction" android:id="@+id/notes_done" android:text="@string/ink_notes_done" />
+    </LinearLayout>
+</ScrollView>

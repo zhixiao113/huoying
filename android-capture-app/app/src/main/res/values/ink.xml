@@ -99,4 +99,12 @@
     <string name="ink_right">我左 · 敌右</string>
     <string name="ink_left">我右 · 敌左</string>
     <string name="ink_slots">敌方查克拉 %1$d 格</string>
+    <string name="ink_changes">本次更新</string>
+    <string name="ink_notes_lineup">查看敌方阵容</string>
+    <string name="ink_notes_lineup_detail">在阵容出现前开始采集。轻点悬浮窗标题，查看对手名单和当前出场位置。</string>
+    <string name="ink_notes_timer">计时从扣豆那一帧算起</string>
+    <string name="ink_notes_timer_detail">连续两帧确认后，从首次扣豆开始计算 15 秒，减少回豆时的误触发。</string>
+    <string name="ink_notes_updates">后续更新在首页完成</string>
+    <string name="ink_notes_updates_detail">点右上角「检查更新」，即可从 GitHub 主仓库获取新版，确认后安装。</string>
+    <string name="ink_notes_done">知道了</string>
 </resources>

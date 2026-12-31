@@ -3,6 +3,7 @@ package dev.huoying.captureapp;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.provider.Settings;
 import android.content.Context;
 import android.content.Intent;
@@ -161,6 +162,35 @@ public final class MainActivity extends Activity {
             updateStatus.setText("尚未检查更新。");
         }
         bindControls();
+        if (home != null) showReleaseNotes();
+    }
+
+    private Dialog releaseNotes;
+
+    private void showReleaseNotes() {
+        // Keep these offline notes tied to their release, including on a fresh install.
+        var prefs = getPreferences(MODE_PRIVATE);
+        String version = BuildConfig.VERSION_NAME;
+        if (!"0.2.17".equals(version) || version.equals(prefs.getString("seenReleaseNotes", ""))) return;
+
+        var dialog = new Dialog(this, android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+        dialog.setTitle(R.string.ink_changes);
+        dialog.setContentView(R.layout.ink_release_notes);
+        dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        dialog.setCanceledOnTouchOutside(false);
+        TextView label = dialog.findViewById(R.id.notes_version);
+        label.setText(getString(R.string.ink_version, version));
+        dialog.findViewById(R.id.notes_done).setOnClickListener(v -> dialog.dismiss());
+        dialog.setOnDismissListener(ignored -> {
+            prefs.edit().putString("seenReleaseNotes", version).apply();
+            releaseNotes = null;
+        });
+        releaseNotes = dialog;
+        dialog.show();
+        var metrics = getResources().getDisplayMetrics();
+        int width = Math.min(Math.round(400 * metrics.density),
+                metrics.widthPixels - Math.round(40 * metrics.density));
+        dialog.getWindow().setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
     }
 
     @Override protected void onResume() {
@@ -619,6 +649,10 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         if (isFinishing() && stopButton.isEnabled()) stopCapture(null);
         if (updateChecker != null) updateChecker.close();
+        if (releaseNotes != null) {
+            releaseNotes.setOnDismissListener(null);
+            releaseNotes.dismiss();
+        }
         preview.cancel();
         unregisterReceiver(statsReceiver);
         super.onDestroy();
