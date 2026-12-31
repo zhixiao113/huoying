@@ -171,7 +171,8 @@ public final class MainActivity extends Activity {
         // Keep these offline notes tied to their release, including on a fresh install.
         var prefs = getPreferences(MODE_PRIVATE);
         String version = BuildConfig.VERSION_NAME;
-        if (!"0.2.17".equals(version) || version.equals(prefs.getString("seenReleaseNotes", ""))) return;
+        if (!"0.2.18".equals(version)) return;
+        if (version.equals(prefs.getString("seenReleaseNotes", ""))) return;
 
         var dialog = new Dialog(this, android.R.style.Theme_Material_Light_Dialog_NoActionBar);
         dialog.setTitle(R.string.ink_changes);

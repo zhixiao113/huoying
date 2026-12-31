@@ -22,6 +22,38 @@ class BattleEvidenceTest {
                 CandidateCaptureSession.PlayerSide.LEFT, catalog);
     }
 
+    @Test void borutoSkillThenOnePixelHitAndSubstitutionUseTheSecondSpendTime() {
+        int w = 2670, h = 1200;
+        var plane = ByteBuffer.allocate(w*h*4);
+        Arrays.fill(plane.array(), (byte)0x75);
+        var view = BattleViewport.locate(plane,w,h,w*4,4);
+        var session = new CandidateCaptureSession(w,h,()->600,
+                CandidateCaptureSession.PlayerSide.LEFT);
+        var name = new FighterLabel(true,294,40).consensus(
+                new String[]{"漩涡博人【桃式显现】","漩涡博人[桃式显现]",null});
+        assertNotNull(name);
+        draw(view,true,660);
+        draw(view,false,660);
+        long now = 100;
+        for (int n : new int[]{3,3,2,2,2,2,2,2}) {
+            diamonds(view,n);
+            now += 33;
+            var sample = session.submit(plane,w*4,4,now,now == 133 ? name : null);
+            assertEquals(0,sample.starts());
+        }
+        assertEquals(NinjaCatalog.Status.MATCHED,session.ninjaStatus());
+        draw(view,false,659);
+        diamonds(view,1);
+        var first = session.submit(plane,w*4,4,now+33);
+        assertEquals(0,first.starts());
+        var confirm = session.submit(plane,w*4,4,now+66);
+        assertEquals(2,confirm.singleDrops());
+        assertEquals(1,confirm.confirmedSlots());
+        assertEquals(1,confirm.healthDrops());
+        assertEquals(1,confirm.starts());
+        assertEquals(now+33+15_000,confirm.deadlineMs());
+    }
+
     @Test void ordinaryDropIgnoresEvenAMisplacedOrMissingHealthBar() {
         int w = 2670, h = 1200;
         var plane = ByteBuffer.allocate(w*h*4);

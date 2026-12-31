@@ -365,6 +365,10 @@ public final class CaptureService extends Service {
         }
     }
 
+    private static boolean specialRule(CandidateCaptureSession.Stats sample) {
+        return sample != null && NinjaCatalog.production().status(sample.fighter()) == NinjaCatalog.Status.MATCHED;
+    }
+
     private void refreshTimer() {
         if (projection == null) return;
         long now = SystemClock.elapsedRealtime();
@@ -384,7 +388,7 @@ public final class CaptureService extends Service {
         if (overlay != null) {
             int slots = sample == null ? -1 : sample.displaySlots(now);
             overlay.render(remaining, slots, waitingStatus(sample, now));
-            if (overlay.expanded()) overlay.displayLineup(lineup.describe(false));
+            if (overlay.expanded()) overlay.displayLineup(lineup.describe(false, specialRule(sample)));
         }
         // The diagnostics page must keep counting down even without new images.
         if (MainActivity.isVisible() && (lastStatsAtMs < 0 || now - lastStatsAtMs >= 250)) {
@@ -443,7 +447,7 @@ public final class CaptureService extends Service {
         try {
             synchronized (bridgeLock) {
                 if (frameBridge == current) {
-                    stats = frameBridge.submit(image, capturedAtMs);
+                    stats = frameBridge.submit(image, capturedAtMs, lineup);
                     lineup.observe(stats, capturedAtMs);
                     if (firstCompletedBridgeAtMs == Long.MIN_VALUE) {
                         firstCompletedBridgeAtMs = capturedAtMs;
@@ -498,7 +502,7 @@ public final class CaptureService extends Service {
         update.putExtra(EXTRA_PAUSED, playerSide != null && previousBattle != null);
         update.putExtra(EXTRA_PLAYER_SIDE, playerSide == null ? "" : playerSide.name());
         update.putExtra(EXTRA_MATCH_STATUS, matchStatus);
-        if (running) update.putExtra(EXTRA_LINEUP, lineup.describe(true));
+        if (running) update.putExtra(EXTRA_LINEUP, lineup.describe(true, specialRule(sample)));
         var perf = performance == null ? lastPerformance : performance.snapshot(SystemClock.elapsedRealtime());
         if (perf != null) {
             update.putExtra(EXTRA_PERFORMANCE, String.format(java.util.Locale.ROOT,
@@ -515,7 +519,7 @@ public final class CaptureService extends Service {
                 case DECREASED -> "下降";
                 case UNREADABLE -> "不可读";
             };
-            boolean special = NinjaCatalog.production().status(sample.fighter()) == NinjaCatalog.Status.MATCHED;
+            boolean special = specialRule(sample);
             String details = special ? "专属规则    敌方忍者  " + sample.fighter().key()
                     + "    血条  " + health + (battle.filledPixels() < 0 ? "" : " · " + battle.filledPixels() + " px")
                     + "\n血条下降 " + sample.healthDrops() + " 次    细白段 " + sample.whiteTrails() + " 次"

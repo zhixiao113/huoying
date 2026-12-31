@@ -18,10 +18,11 @@ class NinjaCatalogTest {
         return new NinjaCatalog.Entry(id, name, "test", List.of(), "ignore", Map.of(), enabled, "test", "test");
     }
 
-    @Test void productionMustStayEmptyUntilTheFirstVerifiedFighter() {
-        assertEquals(0, NinjaCatalog.production().size());
-        assertEquals("", NinjaCatalog.production().error());
-        assertEquals(EMPTY, NinjaCatalog.production().status(null));
+    @Test void emptyCatalogKeepsTheOrdinaryRule() {
+        var empty = NinjaCatalog.load(List.of(), Map.of());
+        assertEquals(0, empty.size());
+        assertEquals("", empty.error());
+        assertEquals(EMPTY, empty.status(null));
     }
 
     @Test void onlyTheFinalNicknameIsRemoved() {

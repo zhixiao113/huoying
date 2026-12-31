@@ -2,6 +2,7 @@ package dev.huoying.capture;
 
 import dev.huoying.capture.CandidateCaptureSession.PlayerSide;
 import dev.huoying.capture.LineupNames.Match;
+import dev.huoying.recognition.NinjaName;
 
 /** One loading episode, independent of short-lived timer sessions and delayed OCR. */
 public final class MatchLineup {
@@ -77,13 +78,27 @@ public final class MatchLineup {
         }
     }
 
+    /** The position comes from defeats alone. Never use raw text or a score as an identity. */
+    public synchronized NinjaName confirmedEnemy() {
+        if (side == null || waiting || cards == null || current >= 3) return null;
+        String name = cards[side == PlayerSide.RIGHT ? 2-current : 3+current].confirmed();
+        return name == null ? null : new NinjaName(name);
+    }
+
+    public synchronized int position() { return current; }
+
     public synchronized String describe(boolean details) {
+        return describe(details, false);
+    }
+
+    public synchronized String describe(boolean details, boolean special) {
+        String rule = special ? " · 掉血＋扣豆" : " · 仅查克拉";
         if (side == null) return requested ? "已采集阵容 · 等待选边" : "等待开局阵容";
-        if (!requested) return "未采集到阵容 · 仅查克拉";
-        if (failed) return "阵容识别失败 · 仅查克拉";
-        if (cards == null) return "正在识别阵容 · 仅查克拉";
+        if (!requested) return "未采集到阵容" + rule;
+        if (failed) return "阵容识别失败" + rule;
+        if (cards == null) return "正在识别阵容" + rule;
         StringBuilder out = new StringBuilder(side == PlayerSide.RIGHT ? "敌左" : "敌右");
-        out.append(" · 仅查克拉");
+        out.append(rule);
         if (current == 3 || waiting && current == 2) out.append(" · 等结算");
         else if (waiting) out.append(" · 等换人");
         for (int i = 0; i < 3; i++) {

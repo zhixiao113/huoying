@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 
-/** Display identities only. A match here never grants a special timing rule. */
+/** Candidate identities. Position, active catalog and rule selection are checked separately. */
 public final class LineupNames {
     public record Match(String raw, String confirmed, int score, boolean visuallyChecked) {
         public Match(String raw, String confirmed, int score) {

@@ -21,8 +21,38 @@ class MatchLineupTest {
         return new LineupNames(catalog);
     }
 
-    @Test void emptyProductionCatalogKeepsAllRawNamesAndPositions() {
+    @Test void productionUsesOnlyTheConfirmedActiveOpponentAndNeverMovesOnNameScore() {
         var names = new LineupNames(NinjaCatalog.production());
+        var cards = six();
+        cards[2] = names.match("漩涡博人", "", false);
+        cards[1] = names.match("漩涡博人", "桃式显现", true);
+        cards[0] = names.match("漩涡博人", "其他版本", true);
+        cards[3] = names.match("漩涡博人", "桃式显見", true);
+        var lineup = new MatchLineup();
+        lineup.loading(0);
+        lineup.complete(lineup.request(), cards);
+        assertNull(lineup.confirmedEnemy());
+        lineup.select(PlayerSide.RIGHT);
+        assertNull(lineup.confirmedEnemy());
+        assertEquals(0, lineup.position());
+        lineup.observe(false, true, 1);
+        assertEquals("漩涡博人[桃式显现]", lineup.confirmedEnemy().key());
+        assertTrue(lineup.describe(true, true).contains("掉血＋扣豆"));
+        assertTrue(lineup.describe(true, true).contains("(100%)"));
+        lineup.observe(true, false);
+        assertNull(lineup.confirmedEnemy());
+        lineup.observe(false, true, 2);
+        assertEquals(2, lineup.position());
+        assertNull(lineup.confirmedEnemy());
+        lineup.select(PlayerSide.LEFT);
+        assertEquals(88, cards[3].score());
+        assertEquals("漩涡博人[桃式显现]", lineup.confirmedEnemy().key());
+        lineup.clear();
+        assertNull(lineup.confirmedEnemy());
+    }
+
+    @Test void emptyCatalogKeepsAllRawNamesAndPositions() {
+        var names = withNames();
         var cards = six();
         cards[2] = names.match("旗木卡卡西", "万花筒写轮眼", true);
         cards[1] = names.match("奇粒比", "忍界大战", true,

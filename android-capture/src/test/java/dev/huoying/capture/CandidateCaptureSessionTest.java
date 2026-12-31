@@ -28,7 +28,7 @@ class CandidateCaptureSessionTest {
 
     private static final NinjaName TEST_NAME = new NinjaName("测试·甲[版本]");
 
-    @Test void emptyCatalogMatchesSingleSlotTimingAndReminderCount() {
+    @Test void unconfirmedFighterMatchesSingleSlotTimingAndReminderCount() {
         double confidence = CandidateChakraAnalyzer.CANDIDATE_CONFIDENCE;
         var timer = new CooldownTimer(new CooldownRule("huoying", "substitution", 15_000,
                 confidence, 1_000), () -> now);
@@ -147,6 +147,8 @@ class CandidateCaptureSessionTest {
     }
 
     @Test void emptyCatalogAcceptsExactly250msBetweenStableCountsButNot251() {
+        var session = new CandidateCaptureSession(WIDTH, HEIGHT, () -> now,
+                CandidateCaptureSession.PlayerSide.LEFT, NinjaCatalog.load(List.of(), Map.of()));
         assertEquals(NinjaCatalog.Status.EMPTY, session.ninjaStatus());
         for (int gap : new int[]{251, 250}) {
             feed(session, 3, null);

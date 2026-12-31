@@ -29,7 +29,19 @@ public final class NinjaCatalog {
 
     private record Binding(Entry entry, Supplier<NinjaRule> factory) {}
 
-    private static final NinjaCatalog PRODUCTION = load(List.of(), Map.of());
+    private static final NinjaCatalog PRODUCTION = bundledCatalog();
+
+    private static NinjaCatalog bundledCatalog() {
+        var boruto = new Entry("uzumaki-boruto-momoshiki", "漩涡博人[桃式显现]",
+                "奥义点不超过两点时觉醒。常态和觉醒时，一技能派生抓取、二技能派生大玉螺旋丸均可消耗一豆。",
+                List.of("觉醒", "一技能派生", "二技能派生", "主动消耗一豆"),
+                "boruto-momoshiki", Map.of(), true, "0.2.18",
+                "新增漩涡博人[桃式显现]专属判定，结合敌方掉血与扣一豆过滤主动派生。");
+        return load(List.of(boruto), Map.of(boruto.strategyId(), parameters -> {
+            if (!parameters.isEmpty()) throw new IllegalArgumentException("unexpected parameters");
+            return BorutoMomoshikiRule::new;
+        }));
+    }
 
     private final Map<NinjaName, Binding> bindings;
     private final String error;
