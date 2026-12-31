@@ -13,10 +13,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-release:
-    name: Build and publish Android APK
+  build:
+    name: Build signed Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      version-code: ${{ steps.version.outputs.code }}
     env:
       ANDROID_RELEASE_KEYSTORE: ${{ github.workspace }}/android-capture-app/release.keystore
     steps:
@@ -44,6 +46,7 @@ jobs:
           umask 077
           printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_RELEASE_KEYSTORE"
       - name: Resolve Android version from tag
+        id: version
         run: |
           VERSION_NAME="${GITHUB_REF_NAME#v}"
           if [[ ! "$VERSION_NAME" =~ ^[0-9]{1,4}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
@@ -62,6 +65,7 @@ jobs:
           fi
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
       - name: Build signed Arena APK and check lint
         env:
           ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
@@ -74,42 +78,68 @@ jobs:
       - name: Remove temporary signing file
         if: always()
         run: rm -f -- "$ANDROID_RELEASE_KEYSTORE"
-      - name: Check out distribution repository
-        uses: actions/checkout@v4
-        with:
-          repository: zhixiao113/huoying-releases
-          ref: main
-          path: distribution
-          ssh-key: ${{ secrets.ARENA_PUBLISH_SSH_KEY }}
-      - name: Stage only the signed installer, checksum, and notes
+      - name: Prepare installer, checksum and notes
         run: |
-          mkdir -p distribution/dist
-          cd distribution/dist
-          if [[ -f version ]]; then
-            previous=$(cat version)
-            [[ "$(printf '%s\n' "$previous" "$GITHUB_REF_NAME" | sort -V | tail -1)" == "$GITHUB_REF_NAME" ]]
-            git rm -- '*.apk' '*.apk.sha256'
-          fi
+          mkdir -p dist
           file="Huoying-Arena-$GITHUB_REF_NAME.apk"
-          cp ../../android-capture-app/app/build/outputs/apk/arena/app-arena.apk "$file"
-          sha256sum "$file" > "$file.sha256"
-          echo "$GITHUB_REF_NAME" > version
-          if [[ -f "../../docs/releases/$GITHUB_REF_NAME.md" ]]; then
-            cp "../../docs/releases/$GITHUB_REF_NAME.md" notes.md
+          cp android-capture-app/app/build/outputs/apk/arena/app-arena.apk "dist/$file"
+          (cd dist && sha256sum "$file" > "$file.sha256")
+          if [[ -f "docs/releases/$GITHUB_REF_NAME.md" ]]; then
+            cp "docs/releases/$GITHUB_REF_NAME.md" dist/notes.md
           else
-            echo "火影阵营计时 $GITHUB_REF_NAME · Android 12 及以上。下载下方 APK 或在应用内检查更新。" > notes.md
+            echo "火影阵营计时 $GITHUB_REF_NAME · Android 12 及以上。下载下方 APK 或在应用内检查更新。" > dist/notes.md
           fi
-          git add -- "$file" "$file.sha256" version notes.md
       - uses: actions/upload-artifact@v4
         with:
           name: Huoying-Arena-${{ github.ref_name }}
-          path: distribution/dist/*.apk*
+          path: dist/
           if-no-files-found: error
           retention-days: 14
-      - name: Trigger verified public release
-        working-directory: distribution
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Huoying-Arena-${{ github.ref_name }}
+          path: dist
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install matching Android tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"'
+      - name: Verify installer before publishing
+        working-directory: dist
+        env:
+          VERSION_CODE: ${{ needs.build.outputs.version-code }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "火影阵营计时 $GITHUB_REF_NAME"
-          git push origin HEAD:main
+          set -euo pipefail
+          file="Huoying-Arena-$GITHUB_REF_NAME.apk"
+          sha256sum "$file" | cmp - "$file.sha256"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --print-certs "$file" > "$RUNNER_TEMP/certs"
+          grep -Fqx 'Signer #1 certificate SHA-256 digest: c7dc3e3eec99a9395a87373ec67eb9ed2650ed9686efeadf9adeaa5259a5c4af' "$RUNNER_TEMP/certs"
+          "$tools/aapt" dump badging "$file" > "$RUNNER_TEMP/info"
+          grep '^package:' "$RUNNER_TEMP/info" | grep -F "package: name='dev.huoying.captureapp.arena'" \
+            | grep -F "versionName='${GITHUB_REF_NAME#v}'" | grep -F "versionCode='$VERSION_CODE'"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/info"; then exit 1; fi
+      - name: Publish stable release in this repository
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' | sort -V | tail -1)
+          if [[ -n "$previous" && "$(printf '%s\n' "$previous" "$GITHUB_REF_NAME" | sort -V | head -1)" != "$previous" ]]; then
+            echo "Refusing to publish an older release than $previous" >&2
+            exit 1
+          fi
+          file="Huoying-Arena-$GITHUB_REF_NAME.apk"
+          gh release create "$GITHUB_REF_NAME" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --latest --title "火影阵营计时 $GITHUB_REF_NAME" --notes-file notes.md

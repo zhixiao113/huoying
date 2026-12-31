@@ -27,19 +27,13 @@ APK 位于 `android-capture-app/app/build/outputs/apk/debug/app-debug.apk`。以
 推送到 `main` 或创建 Pull Request 时，`ci.yml` 会自动运行 Java/Gradle 检查、前端测试、Android
 SDK 35 构建和 lint。Android debug APK 会作为 Actions artifact 保存 14 天。
 
-正式版使用私有源码仓库构建，发布到[公开下载页](https://github.com/zhixiao113/huoying-releases/releases/latest)。在 main 上为下一版添加可公开的 `docs/releases/vMAJOR.MINOR.PATCH.md`（可选），提交后推送递增版本标签，例如：
+正式版与源码共用 [huoying 仓库](https://github.com/zhixiao113/huoying/releases/latest)。在 main 添加可选的 `docs/releases/vMAJOR.MINOR.PATCH.md`，等 CI 通过后，在对应提交上创建并推送递增的 `vMAJOR.MINOR.PATCH` 标签。日常提交不会发布正式版。
 
-```powershell
-git tag v0.2.11
-git push origin v0.2.11
-```
+`release.yml` 从标签生成版本号（主版本 × 1000000 + 次版本 × 1000 + 补丁号），构建正式签名的 Arena 并执行 lint。签名使用仓库 Actions Secrets 中的 `ANDROID_RELEASE_KEYSTORE_BASE64`、`ANDROID_RELEASE_STORE_PASSWORD`、`ANDROID_RELEASE_KEY_ALIAS` 和 `ANDROID_RELEASE_KEY_PASSWORD`。不要提交签名材料或将密码嵌入应用。
 
-`release.yml` 从标签生成版本号（主版本 × 1000000 + 次版本 × 1000 + 补丁号），构建非调试版 Arena 并执行 lint。私有仓库 Actions Secrets 配置如下：
+独立发布任务核对 SHA-256、正式证书指纹、包名、版本号和非调试标志，然后用本仓库的 `GITHUB_TOKEN` 创建 Release 并附上 APK 和同名 .sha256 文件。只有发布任务需要 `contents: write`。
 
-- `ANDROID_RELEASE_KEYSTORE_BASE64`、`ANDROID_RELEASE_STORE_PASSWORD`、`ANDROID_RELEASE_KEY_ALIAS`、`ANDROID_RELEASE_KEY_PASSWORD` 用于正式签名。
-- `ARENA_PUBLISH_SSH_KEY` 是仅对公开分发仓库有写权限的部署密钥。不要提交签名材料、密码、部署私钥或把它们嵌入应用。
-
-私有工作流仅向分发仓库 dist/ 推送 APK、同名 .sha256、版本号和说明。公开仓库的 publish.yml 自动核对摘要、正式证书指纹、非调试标志、包名和版本，通过后创建 Release。两个工作流均无需环境审批。main 的日常提交跑 CI，只有版本标签发布正式版。
+v0.2.10～v0.2.12 正式版使用旧地址，请先从本仓库手动下载新版 APK 并覆盖安装一次。二阶段 v10 为独立测试包，不参与正式版覆盖升级。
 
 首页「检查更新」访问公开 GitHub Releases API，发现新版本时下载并验证摘要、应用 ID、版本和签名。用户确认后交给系统安装。首次更新可能需要允许此来源安装应用。连不上 GitHub 时可打开发布页手动下载。无需在手机上登录 GitHub。屏幕画面与游戏昵称不参与网络请求。
 

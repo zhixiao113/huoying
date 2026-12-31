@@ -1,5 +1,9 @@
 # Huoying · 多游戏助手
 
+[下载最新正式版 APK](https://github.com/zhixiao113/huoying/releases/latest) · [全部版本](https://github.com/zhixiao113/huoying/releases) · Android 12 及以上
+
+**旧版升级**　已安装 v0.2.10～v0.2.12 正式版的用户，请从上方链接下载新版 APK 并覆盖安装一次。旧版的检查更新地址已停用。升级后即可在首页检查更新。二阶段测试版使用独立包名，不能直接覆盖正式版。
+
 目标设备是小米 15 和电脑。Android 诊断包与本机会话 API 以对手查克拉恰好减少一格作为替身计时条件，白烟和其他特效不参与判定。手机端连续两帧确认格数，计时期间不会重复启动。消耗一格强化技能的角色也可能触发。小米 15 已验证屏幕采集，单格规则仍需手机实战验证。
 
 | 组件 | 现在可以验证的能力 | 运行条件 |
@@ -52,7 +56,7 @@ $env:GRADLE_USER_HOME = Join-Path (Get-Location) '.local\gradle'
 .\gradlew.bat check :lite:distZip :full:distZip :backend:distZip
 ```
 
-GitHub 的模块工作流按变更目录独立触发。轻量版的自动触发范围仅包括 `timer-core/`、`game-huoying/`、`timer-cli/` 和 `lite/`。只改文档、完整版、手势、OCR 或资讯服务不会自动打轻量包。共享工具链变更可手动在 Actions 中选择相应工作流。`ci.yml` 会在主分支和 Pull Request 上运行全项目检查、前端测试和 Android 诊断包构建。推送 `vMAJOR.MINOR.PATCH` tag 后，`release.yml` 会构建签名 APK、上传 SHA-256 并创建 GitHub Release。[阵营计时正式版](https://github.com/zhixiao113/huoying-releases/releases/latest)的“检查更新”按钮会读取公开仓库 latest Release，校验摘要、包名、版本和签名后交给系统安装确认。
+GitHub 的模块工作流按变更目录独立触发。轻量版的自动触发范围仅包括 `timer-core/`、`game-huoying/`、`timer-cli/` 和 `lite/`。只改文档、完整版、手势、OCR 或资讯服务不会自动打轻量包。共享工具链变更可手动在 Actions 中选择相应工作流。`ci.yml` 会在主分支和 Pull Request 上运行全项目检查、前端测试和 Android 诊断包构建。推送 `vMAJOR.MINOR.PATCH` tag 后，`release.yml` 会构建签名 APK、上传 SHA-256 并创建 GitHub Release。[阵营计时正式版](https://github.com/zhixiao113/huoying/releases/latest)的“检查更新”按钮会读取公开仓库 latest Release，校验摘要、包名、版本和签名后交给系统安装确认。
 
 ## 继续开发
 

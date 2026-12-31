@@ -26,8 +26,7 @@ import java.util.concurrent.Executors;
 
 /** Verifies both the release checksum and the installed app's signing identity. */
 final class UpdateChecker implements AutoCloseable {
-    private static final String REPOSITORY = "arena".equals(BuildConfig.BUILD_TYPE)
-            ? "zhixiao113/huoying-releases" : "zhixiao113/huoying";
+    private static final String REPOSITORY = "zhixiao113/huoying";
     static final String RELEASE_PAGE = "https://github.com/" + REPOSITORY + "/releases/latest";
     private static final String RELEASES_URL =
             "https://api.github.com/repos/" + REPOSITORY + "/releases/latest";
