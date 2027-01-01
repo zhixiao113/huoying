@@ -88,6 +88,22 @@ public record FighterLabel(boolean version, int width, int height) {
                 && centers[top+1]-centers[mid] >= h/5 && centers[bottom-1]-centers[mid] >= h/5;
     }
 
+    // The compact battle label has four full-width cells on each side of
+    // the opening bracket. Only a unique, complete template can identify it.
+    public NinjaName matchFullLabel(java.util.Set<NinjaName> names,
+                                    java.util.function.BiPredicate<String,String> matches) {
+        if (!version || height < 24 || Math.abs(width / (height * 0.85) - 8.64) > 0.20) return null;
+        NinjaName found = null;
+        for (NinjaName name : names) {
+            String key = name.key();
+            if (!key.matches("[一-鿿]{4}\\[[一-鿿]{4}\\]")) continue;
+            if (!matches.test(key.substring(0,4), key.substring(5,9))) continue;
+            if (found != null) return null;
+            found = name;
+        }
+        return found;
+    }
+
     public NinjaName consensus(String[] lines) {
         if (lines.length != 3) return null;
         NinjaName first = parse(lines[0]), second = parse(lines[1]), third = parse(lines[2]);

@@ -100,11 +100,11 @@
     <string name="ink_left">我右 · 敌左</string>
     <string name="ink_slots">敌方查克拉 %1$d 格</string>
     <string name="ink_changes">本次更新</string>
-    <string name="ink_notes_lineup">改善桃博战斗读名</string>
-    <string name="ink_notes_lineup_detail">手动选边后也会读取对手名牌，减少火焰挡住「博」字时的漏识别。</string>
-    <string name="ink_notes_timer">减少替身漏计</string>
-    <string name="ink_notes_timer_detail">改进血条和豆格识别，减少连击后替身、冷却刚结束时替身的漏计。</string>
-    <string name="ink_notes_updates">确认当前判定方式</string>
-    <string name="ink_notes_updates_detail">轻点悬浮窗标题。桃博匹配成功时显示「掉血＋扣豆」，未匹配时显示「仅查克拉」。</string>
+    <string name="ink_notes_lineup">改进桃博名牌识别</string>
+    <string name="ink_notes_lineup_detail">同时核对「漩涡博人」和「桃式显现」，减少相似名牌造成的误判。</string>
+    <string name="ink_notes_timer">优化模拟器单挑计时</string>
+    <string name="ink_notes_timer_detail">改进 16∶9 画面的豆格和血条识别，减少强光下提前计时和重击后替身漏计。</string>
+    <string name="ink_notes_updates">确认监测方向</string>
+    <string name="ink_notes_updates_detail">轻点悬浮窗标题，确认「敌左」或「敌右」对应桃博所在侧。匹配成功后显示「掉血＋扣豆」。</string>
     <string name="ink_notes_done">知道了</string>
 </resources>

@@ -62,22 +62,46 @@ final class FighterOcr implements AutoCloseable {
             crop.recycle();
             return;
         }
+        busy = true;
+        ForkJoinPool.commonPool().execute(() -> recognize(fighterRound, now, input));
+    }
+
+    private void recognize(long fighterRound, long now, Label input) {
+        Bitmap crop = input.bitmap();
         try {
-            if (client == null) client = TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
-            busy = true;
-            client.process(InputImage.fromBitmap(crop, 0)).addOnCompleteListener(ForkJoinPool.commonPool(), task -> {
-                NinjaName name = null;
-                try {
-                    if (task.isSuccessful() && !isClosed()) name = input.parse(task.getResult(), assets);
-                } finally {
-                    crop.recycle();
-                    finish(fighterRound, now, input.inkId(), name);
-                }
-            });
+            // OCR variants can disagree on different characters of a clear
+            // label. Check every cell, including the version, off the capture thread.
+            NinjaName full = input.geometry().matchFullLabel(NinjaCatalog.production().names(),
+                    (base, version) -> input.matches(base, version, assets));
+            if (full != null) {
+                crop.recycle();
+                finish(fighterRound, now, input.inkId(), full);
+                return;
+            }
+            recognizeText(fighterRound, now, input);
         } catch (RuntimeException unavailable) {
             crop.recycle();
             finish(fighterRound, now, 0, null);
         }
+    }
+
+    private synchronized void recognizeText(long fighterRound, long now, Label input) {
+        Bitmap crop = input.bitmap();
+        if (closed || round != fighterRound) {
+            crop.recycle();
+            busy = false;
+            return;
+        }
+        if (client == null) client = TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
+        client.process(InputImage.fromBitmap(crop, 0)).addOnCompleteListener(ForkJoinPool.commonPool(), task -> {
+            NinjaName name = null;
+            try {
+                if (task.isSuccessful() && !isClosed()) name = input.parse(task.getResult(), assets);
+            } finally {
+                crop.recycle();
+                finish(fighterRound, now, input.inkId(), name);
+            }
+        });
     }
 
     private synchronized void finish(long fighterRound, long at, long inkId, NinjaName name) {
@@ -107,14 +131,17 @@ final class FighterOcr implements AutoCloseable {
             }
             var exact = geometry.consensus(rows);
             if (exact != null) return exact;
-            return geometry.obstructed(rows, NinjaCatalog.production().names(), base -> matches(base, assets));
+            return geometry.obstructed(rows, NinjaCatalog.production().names(), base -> matches(base, "", assets));
         }
 
-        // Compare the four visible character cells with the bundled reference font.
+        // A template without OCR support must pass stricter tests in both halves.
         // Use the original proportions in the first OCR image, never the nickname.
-        private boolean matches(String base, AssetManager assets) {
+        private boolean matches(String base, String version, AssetManager assets) {
             int h = geometry.height(), pitch = Math.round(h * 0.85f), pad = h/3;
-            if (pitch * base.length() > geometry.width()) return false;
+            boolean full = !version.isEmpty();
+            String letters = base + version;
+            int bracket = (geometry.width() - pitch * letters.length()) / 2;
+            if (pitch * letters.length() > geometry.width() || full && bracket < 1) return false;
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             try {
                 paint.setTypeface(Typeface.createFromAsset(assets, "arena-reference.otf"));
@@ -129,16 +156,22 @@ final class FighterOcr implements AutoCloseable {
             int[] reference = new int[pitch*h], actual = new int[4*pitch*h];
             double total = 0;
             try {
-                for (int i = 0; i < base.length(); i++) {
+                for (int i = 0; i < letters.length(); i++) {
                     tile.eraseColor(0);
-                    canvas.drawText(base,i,i+1,0,h*0.85f,paint);
+                    canvas.drawText(letters,i,i+1,0,h*0.85f,paint);
                     tile.getPixels(reference,0,pitch,0,0,pitch,h);
-                    bitmap.getPixels(actual,0,2*pitch,2*(pad+i*pitch),2*pad,2*pitch,2*h);
+                    int x = pad + i*pitch + (i < base.length() ? 0 : bracket);
+                    bitmap.getPixels(actual,0,2*pitch,2*x,2*pad,2*pitch,2*h);
                     double score = overlap(reference,actual,pitch,h);
-                    if (score < 0.35) return false;
+                    if (score < (full ? 0.63 : 0.35)) return false;
                     total += score;
+                    if (full && i+1 == base.length()) {
+                        // A visually similar name must not borrow confidence from the version.
+                        if (total < 0.72 * base.length()) return false;
+                        total = 0;
+                    }
                 }
-                return total >= 0.60 * base.length();
+                return total >= (full ? 0.70 * version.length() : 0.60 * base.length());
             } finally {
                 tile.recycle();
             }

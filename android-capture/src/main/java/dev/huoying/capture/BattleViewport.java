@@ -4,6 +4,10 @@ import java.nio.ByteBuffer;
 
 /** Borrowed until submit returns. Coordinates below are relative to the visible game. */
 record BattleViewport(ByteBuffer plane, int row, int pixel, int left, int top, int width, int height) {
+    static boolean standardAspect(int width, int height) {
+        return Math.abs((double) width / height - 16.0 / 9) < 0.025;
+    }
+
     static BattleViewport locate(ByteBuffer plane, int w, int h, int row, int pixel) {
         if (h < 360 || w < h * 1.5) return null;
         int t = VersusNameMatcher.inset(plane, w, h, pixel, row, false);

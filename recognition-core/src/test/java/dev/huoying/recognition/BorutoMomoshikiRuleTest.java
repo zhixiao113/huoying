@@ -81,6 +81,24 @@ class BorutoMomoshikiRuleTest {
         assertNull(rule.observe(frame(1050,STABLE,1,1010)));
     }
 
+    @Test void onlyConfirmedHeavyHitsExtendTheWindowUntilRefillOrGap() {
+        for (int age : new int[]{1600, 1601}) {
+            for (int action = 0; action < 3; action++) {
+                var rule = catalog.newRule(name);
+                var hit = new NinjaRule.Sample(100, new ChakraObservation(1,100,0.5,1),
+                        ChakraTracker.Decision.UPDATED, null, new BattleEvidence(40,350,DECREASED,true));
+                assertNull(rule.observe(hit));
+                int slots = action == 1 ? 3 : 2;
+                for (int time = 200; time < 100 + age; time += 100) {
+                    assertNull(rule.observe(frame(time, action == 2 && time == 500 ? UNREADABLE : STABLE, slots,-1)));
+                }
+                var spend = frame(133+age,STABLE,slots-1,100+age);
+                assertSame(age == 1600 && action == 0 ? spend.singleDrop() : null,rule.observe(spend));
+                assertNull(rule.observe(frame(200+age,STABLE,slots-2,170+age)));
+            }
+        }
+    }
+
     @Test void lateDamagePreservesOriginalTimeButExpiresAfter120ms() {
         for (int delay : new int[]{120,121}) {
             var rule = catalog.newRule(name);

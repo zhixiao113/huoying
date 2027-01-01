@@ -785,6 +785,30 @@ class CandidateCaptureSessionTest {
         }
     }
 
+    @Test void duelRowsReadBothSidesAndARefillCannotStartTheTimer() {
+        int width = 2133;
+        for (var side : CandidateCaptureSession.PlayerSide.values()) {
+            java.util.Arrays.fill(buffer.array(), (byte)0x75);
+            boolean left = side == CandidateCaptureSession.PlayerSide.RIGHT;
+            var target = new CandidateCaptureSession(width, HEIGHT, () -> now, side);
+            int first = left ? 336 : width - 336;
+            int drops = 0, previous = 2;
+            for (int count : new int[]{2, 3, 2, 1, 0}) {
+                battleRow(count, first, left ? -34 : 34);
+                var firstFrame = target.submit(buffer, STRIDE, 4, now += 33);
+                assertEquals(count, firstFrame.lastSlots());
+                assertEquals(drops, firstFrame.singleDrops());
+                var stable = target.submit(buffer, STRIDE, 4, now += 33);
+                if (count < previous) drops++;
+                assertEquals(count, stable.confirmedSlots());
+                assertEquals(34, stable.spacing());
+                assertEquals(drops, stable.singleDrops());
+                assertEquals(Math.min(1, drops), stable.starts());
+                previous = count;
+            }
+        }
+    }
+
     private void battleRow(int lit, int first, int spacing) {
         diamonds(lit, first, 138, spacing, lit == 4 ? 0xf5c946ff : 0xb1e6f6ff, 0x1e315bff);
         for (int i = 0; i < 3; i++) {

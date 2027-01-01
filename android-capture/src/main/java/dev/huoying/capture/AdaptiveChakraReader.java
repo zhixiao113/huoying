@@ -72,6 +72,18 @@ final class AdaptiveChakraReader {
     }
 
     private CandidateChakraAnalyzer[] battleRows() {
+        // On a 16:9 arena the pitch still scales with game height. Scaling
+        // it by screen width samples the seams and misses the outer diamond.
+        if (BattleViewport.standardAspect(width, height)) {
+            double pitch = 34.0 / 1200 * height / width;
+            double[] offsets = {0, -0.12, 0.12};
+            var rows = new CandidateChakraAnalyzer[offsets.length];
+            for (int i = 0; i < rows.length; i++) {
+                double x = 0.8425 + offsets[i] * pitch;
+                rows[i] = new CandidateChakraAnalyzer(new Roi(x, 139.0 / 1200, pitch, 0.3 * pitch, 0.010), colors);
+            }
+            return rows;
+        }
         int[] offsets = {0, -4, 4};
         // Follow small vertical HUD movement using the diamonds themselves.
         int[] shifts = {0, 7, -7, 14, -14, 21, -21, 25, -25};
@@ -137,6 +149,10 @@ final class AdaptiveChakraReader {
             lastGoodMs = now;
             probe = null;
             return reading;
+        }
+        if (trackingBattle && BattleViewport.standardAspect(width, height) && now - lastGoodMs <= LOST_MS) {
+            var flare = battleRows[0].readFlare(source, width, height, rowStride, pixelStride, now, mirrored);
+            if (flare != null) return flare;
         }
         if (partial) {
             probe = null;

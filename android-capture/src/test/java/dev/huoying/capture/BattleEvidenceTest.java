@@ -74,6 +74,20 @@ class BattleEvidenceTest {
         }
     }
 
+    @Test void fullLabelRequiresBothPartsCorrectGeometryAndUniqueMatch() {
+        var label = new FighterLabel(true,278,38);
+        var name = new NinjaName("漩涡博人[桃式显现]");
+        var catalog = NinjaCatalog.production().names();
+        assertEquals(name,label.matchFullLabel(catalog,
+                (base, version) -> base.equals("漩涡博人") && version.equals("桃式显现")));
+        assertNull(label.matchFullLabel(catalog,(base, version) -> version.equals("其他版本")));
+        assertNull(label.matchFullLabel(java.util.Set.of(name,new NinjaName("漩涡鸣人[桃式显现]")),
+                (base, version) -> true));
+        assertNull(new FighterLabel(false,278,38).matchFullLabel(catalog,(a,b) -> true));
+        assertNull(new FighterLabel(true,316,38).matchFullLabel(catalog,(a,b) -> true));
+        assertNull(new FighterLabel(true,139,19).matchFullLabel(catalog,(a,b) -> true));
+    }
+
     @Test void obstructedNameNeedsTwoCompleteVersionsCorrectWidthAndIndependentGlyphs() {
         var label = new FighterLabel(true,322,44);
         var names = NinjaCatalog.production().names();
@@ -293,6 +307,33 @@ class BattleEvidenceTest {
         }
     }
 
+    @Test void duelFlashNeedsTrackedRowAndTwoDistinctDarkCenters() {
+        int w = 2133, h = 1200;
+        var plane = ByteBuffer.allocate(w*h*4);
+        Arrays.fill(plane.array(),(byte)0x75);
+        var view = BattleViewport.locate(plane,w,h,w*4,4);
+        var reader = new AdaptiveChakraReader(w,h,true);
+        for (int i = 0; i < 4; i++) {
+            for (int y = 133; y < 145; y++) {
+                for (int x = 331-i*34; x < 341-i*34; x++) {
+                    pixel(view,true,x,y,i == 0 ? 0x1e315bff : 0xb1e6f6ff);
+                }
+            }
+        }
+        assertEquals(0.75,reader.read(plane,w*4,4,100).fillRatio());
+        for (int y = 130; y < 156; y++) {
+            for (int x = 221; x < 346; x++) pixel(view,true,x,y,0xffffffff);
+        }
+        assertNull(reader.read(plane,w*4,4,166));
+        for (int y = 133; y < 145; y++) {
+            for (int x = 297; x < 341; x++) {
+                pixel(view,true,x,y,x < 307 ? 0x35537dff : x >= 331 ? 0x1b3157ff : 0x53a2a4ff);
+            }
+        }
+        assertEquals(0.5,reader.read(plane,w*4,4,233).fillRatio());
+        assertNull(new AdaptiveChakraReader(w,h,true).read(plane,w*4,4,233));
+    }
+
     @Test void flareRequiresAConfirmedReplayAndTwoDistinctEmptyDiamonds() {
         int w = 2670, h = 1200;
         var plane = ByteBuffer.allocate(w*h*4);
@@ -364,6 +405,66 @@ class BattleEvidenceTest {
                 assertFalse(bar.whiteTrail());
                 assertEquals(Health.STABLE,bar.read(view,35,232).health());
             }
+        }
+    }
+
+    @Test void partiallyDepletedDuelBarIgnoresOnePixelReboundsButStillDetectsLightHits() {
+        int w = 2133, h = 1200;
+        var plane = ByteBuffer.allocate(w*h*4);
+        Arrays.fill(plane.array(), (byte)0x75);
+        var view = BattleViewport.locate(plane,w,h,w*4,4);
+        var bar = new HealthBar(true);
+        long now = 100;
+        for (int edge : new int[]{499,500,499,500,499,498}) {
+            draw(view,true,edge);
+            assertNotEquals(Health.DECREASED,bar.read(view,36,now+=33).health());
+            assertEquals(edge == 498 ? Health.DECREASED : Health.STABLE,bar.read(view,36,now+=33).health());
+        }
+    }
+
+    @Test void duelHeavyHitNeedsTwoShorterFramesAndAWhiteTrail() {
+        int w = 2133, h = 1200;
+        var plane = ByteBuffer.allocate(w*h*4);
+        Arrays.fill(plane.array(), (byte)0x75);
+        var view = BattleViewport.locate(plane,w,h,w*4,4);
+        for (boolean left : new boolean[]{true,false}) {
+            for (int width : new int[]{0, 13, 14, 18, 35}) {
+                var bar = new HealthBar(left);
+                draw(view,left,500);
+                bar.read(view,36,100);
+                assertEquals(Health.STABLE,bar.read(view,36,133).health());
+                int edge = 500 - (width == 0 ? 18 : width);
+                draw(view,left,edge);
+                stripe(view,left,edge,width,0xf5f2efff);
+                assertFalse(bar.read(view,36,166).heavyHit());
+                var hit = bar.read(view,36,199);
+                assertEquals(width > 32 ? Health.UNREADABLE : Health.DECREASED,hit.health());
+                assertEquals(width == 14 || width == 18,hit.heavyHit());
+                assertFalse(bar.read(view,36,232).heavyHit());
+            }
+        }
+    }
+
+    @Test void duelSlopingTipRejectsOnePixelFlickerButConfirmsTwoPixelDamage() {
+        int w = 2133, h = 1200;
+        var plane = ByteBuffer.allocate(w*h*4);
+        Arrays.fill(plane.array(), (byte)0x75);
+        var view = BattleViewport.locate(plane,w,h,w*4,4);
+        var bar = new HealthBar(true);
+        int limit = w*29/100 - 12;
+        draw(view,true,limit);
+        stripe(view,true,w*28/100,limit-w*28/100,0xec5f31ff);
+        long now = 100;
+        for (int loss : new int[]{0,1,0,2}) {
+            for (int x = limit; x < limit+6; x++) {
+                for (int y = 94; y <= 95; y++) {
+                    pixel(view,true,x,y,x < limit+6-loss ? 0xa64435ff : 0x5b2611ff);
+                }
+            }
+            assertNotEquals(Health.DECREASED,bar.read(view,55,now+=33).health());
+            var sample = bar.read(view,55,now+=33);
+            assertEquals(loss == 2 ? Health.DECREASED : Health.STABLE,sample.health());
+            assertFalse(sample.heavyHit());
         }
     }
 

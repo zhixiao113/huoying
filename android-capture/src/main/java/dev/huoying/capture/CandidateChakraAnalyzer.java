@@ -92,15 +92,18 @@ public final class CandidateChakraAnalyzer {
                 litCount / (double) slotColors.length, CANDIDATE_CONFIDENCE);
     }
 
-    // On an already tracked replay, lit cores can saturate together. Require
+    // On an already tracked row, lit cores can saturate together. Require
     // two distinct dark blue diamonds with a cyan seam before trusting white cores.
     ChakraObservation readFlare(ByteBuffer source, int width, int height, int rowStride, int pixelStride,
                                 long now, boolean mirrored) {
         var plane = new Plane(source, width, height, rowStride, pixelStride, mirrored);
         double x = roi.firstCenterX(), dx = roi.horizontalSpacing();
         double y = roi.centerY() + 7.0/1200;
-        Rgb first = sample(plane, x, y), next = sample(plane, x+dx, y), seam = sample(plane, x+dx/2, y);
-        if (first == null || next == null || seam == null || first.distance(next) > 40
+        // During a duel flash the lower rim is washed out before the dark centers.
+        boolean duel = BattleViewport.standardAspect(width, height);
+        double core = duel ? roi.centerY() : y;
+        Rgb first = sample(plane, x, core), next = sample(plane, x+dx, core), seam = sample(plane, x+dx/2, core);
+        if (first == null || next == null || seam == null || first.distance(next) > (duel ? 55 : 40)
                 || colors.classify(first) != Slot.EMPTY || colors.classify(next) != Slot.EMPTY
                 || first.blue()-first.green() < 20 || next.blue()-next.green() < 20
                 || seam.green() < Math.max(first.green(), next.green()) + 35) return null;
